@@ -1,5 +1,5 @@
 /*
- * B6: validate_adm_regions returns ADM_VALID => WF(mem, S, meta)
+ * V2: validate_adm_regions returns ADM_VALID => WF(mem, S, meta)
  * (MODEL.typ 6.2, conditions W1-W12).  Arithmetic is done in 128 bits,
  * so that wrap-around cannot hide a violation.
  * The uids used in the metadata are assumed distinct; with -DDUP_META, they

@@ -1,5 +1,5 @@
 /*
- * B7: for any ADM contents, any metadata and any size S > 0,
+ * V1: for any ADM contents, any metadata and any size S > 0,
  * validate_adm_regions reads only [0, S), writes nothing to the ADM, does
  * not overflow and terminates.
  * With -DHEADER_FITS, S >= sizeof(AdmHeader) is assumed (an ADM is at
@@ -22,5 +22,5 @@ void harness(void) {
 
     validate_adm_regions((uintptr_t)adm, S, meta);
 
-    __CPROVER_assert(adm[k] == before, "B7: the ADM is not written");
+    __CPROVER_assert(adm[k] == before, "V1: the ADM is not written");
 }

@@ -149,7 +149,7 @@ CBMC_FLAGS := --function harness -I cbmc/stubs -I ../sm/src -D__riscv_xlen=64 \
 	--unwind 17 --unwinding-assertions
 CBMC_SAFETY := --pointer-check --bounds-check --pointer-overflow-check \
 	--unsigned-overflow-check --signed-overflow-check
-# bound on the number of regions in B6
+# bound on the number of regions in V2
 N_MAX ?= 2
 # loops of validate_adm_regions bounded by the number of regions (cbmc
 # --show-loops); a stale list makes an unwinding assertion fail
@@ -192,15 +192,15 @@ CBMC_H8_REACH := "a sealing key is derived" "a report is copied out" "an enclave
 	"an enclave is destroyed" "an enclave stops with metadata" "a plugin copies a word out"
 
 # A report: the failed properties of each harness (logs in cbmc/.out).
-#   b7   B7 for any S > 0: memory safety, no write, overflow, termination
-#   b6   B6 (W1-W12) for at most N_MAX regions, a witness that a valid ADM
+#   v1   V1 for any S > 0: memory safety, no write, overflow, termination
+#   v2   V2 (W1-W12) for at most N_MAX regions, a witness that a valid ADM
 #        with N_MAX regions exists, and that metadata with a duplicated
 #        uid is never accepted
 #   lib  the enclave-side library on an ADM the SM accepts, with at most
 #        LIB_N regions in LIB_S bytes: writes stay inside the ADM, the other
 #        regions are kept, the SM accepts the result (add, set bytes,
 #        remove, reset); witnesses that each operation takes effect
-#   pmp  C1, C2, C3, C5 for the region allocator after K operations, and
+#   pmp  K1-K4 for the region allocator after K operations, and
 #        witnesses that TOR and NAPOT regions and out-of-order frees are
 #        covered
 #   h8   H8 for every SBI function with arbitrary arguments: the SM touches
@@ -210,22 +210,22 @@ CBMC_H8_REACH := "a sealing key is derived" "a report is copied out" "an enclave
 #        get_sealing_key (qemu/unfix-15.patch) the harness must fail
 cbmc:
 	@mkdir -p $(CBMC_OUT)
-	@echo "=== B7"; $(CBMC) $(CBMC_FLAGS) $(CBMC_SAFETY) \
-		cbmc/b7.c ../sm/src/adm.c > $(CBMC_OUT)/b7.log 2>&1; \
-		grep -E ': FAILURE$$|^\*\* |^VERIFICATION' $(CBMC_OUT)/b7.log
-	@echo "=== B6 (N_MAX = $(N_MAX))"; $(CBMC) $(CBMC_FLAGS) -DN_MAX=$(N_MAX) \
+	@echo "=== V1"; $(CBMC) $(CBMC_FLAGS) $(CBMC_SAFETY) \
+		cbmc/v1.c ../sm/src/adm.c > $(CBMC_OUT)/v1.log 2>&1; \
+		grep -E ': FAILURE$$|^\*\* |^VERIFICATION' $(CBMC_OUT)/v1.log
+	@echo "=== V2 (N_MAX = $(N_MAX))"; $(CBMC) $(CBMC_FLAGS) -DN_MAX=$(N_MAX) \
 		--unwindset $(CBMC_UNWIND_N) \
-		cbmc/b6.c ../sm/src/adm.c > $(CBMC_OUT)/b6.log 2>&1; \
-		grep -E ': FAILURE$$|^\*\* |^VERIFICATION' $(CBMC_OUT)/b6.log
+		cbmc/v2.c ../sm/src/adm.c > $(CBMC_OUT)/v2.log 2>&1; \
+		grep -E ': FAILURE$$|^\*\* |^VERIFICATION' $(CBMC_OUT)/v2.log
 	@$(CBMC) $(CBMC_FLAGS) -DN_MAX=$(N_MAX) -DREACH --unwindset $(CBMC_UNWIND_N) \
-		cbmc/b6.c ../sm/src/adm.c > $(CBMC_OUT)/b6-reach.log 2>&1; \
-		if grep -q 'reach: .*: FAILURE' $(CBMC_OUT)/b6-reach.log; \
+		cbmc/v2.c ../sm/src/adm.c > $(CBMC_OUT)/v2-reach.log 2>&1; \
+		if grep -q 'reach: .*: FAILURE' $(CBMC_OUT)/v2-reach.log; \
 		then echo "reached:     valid ADM with $(N_MAX) regions"; \
 		else echo "NOT REACHED: valid ADM with $(N_MAX) regions"; fi
-	@echo "=== B6, duplicated uid in the metadata"; $(CBMC) $(CBMC_FLAGS) -DN_MAX=$(N_MAX) \
+	@echo "=== V2, duplicated uid in the metadata"; $(CBMC) $(CBMC_FLAGS) -DN_MAX=$(N_MAX) \
 		-DDUP_META --unwindset $(CBMC_UNWIND_N) \
-		cbmc/b6.c ../sm/src/adm.c > $(CBMC_OUT)/b6-dup.log 2>&1; \
-		grep -E ': FAILURE$$|^\*\* |^VERIFICATION' $(CBMC_OUT)/b6-dup.log
+		cbmc/v2.c ../sm/src/adm.c > $(CBMC_OUT)/v2-dup.log 2>&1; \
+		grep -E ': FAILURE$$|^\*\* |^VERIFICATION' $(CBMC_OUT)/v2-dup.log
 	@echo "=== library (LIB_N = $(LIB_N), LIB_S = $(LIB_S))"; $(CBMC) $(CBMC_LIB_FLAGS) \
 		$(CBMC_LIB_SAFETY) $(CBMC_LIB_SRC) > $(CBMC_OUT)/lib.log 2>&1; \
 		grep -E ': FAILURE$$|^\*\* |^VERIFICATION' $(CBMC_OUT)/lib.log

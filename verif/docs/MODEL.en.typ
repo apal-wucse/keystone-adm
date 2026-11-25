@@ -456,8 +456,8 @@ The names of the properties in TLA+ (`verif/tla/`) and Rocq (`verif/rocq/`) begi
   [X2], [A6], [`X2_IsolatedWhenNotShared` (implementation model)],
   [X3], [B3], [`X3_FailClosed`, `X3_NeverRunsAgain` (implementation model)],
   [X4], [D3], [`X4_SingleDestroyer` (implementation model)],
-  [V1], [B7], [— (`b7.c` with CBMC)],
-  [V2], [B6], [— (`b6.c` with CBMC)],
+  [V1], [B7], [— (`v1.c` with CBMC)],
+  [V2], [B6], [— (`v2.c` with CBMC)],
   [—], [C4], [Flexibility of region allocation; no longer checked],
   [—], [D3], [That the properties hold in any order (beginning of Section 7)],
 )
@@ -698,8 +698,8 @@ For `validate_adm_regions`, the ADM is memory of size S (below 2#super[40]) with
 #table(
   columns: (2fr, 4fr, 8fr),
   table.header([*Property*], [*Harness and bounds*], [*Result*]),
-  [V1], [`b7.c`; any S > 0, at most 16 regions, any metadata], [No read outside the ADM, no write to the ADM, no overflow, termination (the loops are unwound far enough)],
-  [V2], [`b6.c`; S at least the ADM header, at most `N_MAX` regions, distinct metadata UIDs], [W1–W12 hold (checked with `N_MAX` = 2–6). A valid ADM with two regions is shown to exist, so the check is not vacuous. Metadata with a duplicated UID is checked separately never to be accepted (`-DDUP_META`, `N_MAX` = 2)],
+  [V1], [`v1.c`; any S > 0, at most 16 regions, any metadata], [No read outside the ADM, no write to the ADM, no overflow, termination (the loops are unwound far enough)],
+  [V2], [`v2.c`; S at least the ADM header, at most `N_MAX` regions, distinct metadata UIDs], [W1–W12 hold (checked with `N_MAX` = 2–6). A valid ADM with two regions is shown to exist, so the check is not vacuous. Metadata with a duplicated UID is checked separately never to be accepted (`-DDUP_META`, `N_MAX` = 2)],
 )
 
 Before the fix, the following counterexamples were found (`N_MAX` = 2).

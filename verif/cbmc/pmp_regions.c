@@ -1,15 +1,15 @@
 /*
- * C2, C3, C5 for the PMP region allocator of sm/src/pmp.c.
+ * K1-K4 for the PMP region allocator of sm/src/pmp.c.
  *
  * After the SM and OS regions are set up as in sm_init, K arbitrary
  * operations follow: allocate a region with PMP_PRI_ANY (EPM, ADM) or
  * PMP_PRI_BOTTOM (UTM), or free any region but those two.  Then, for any
  * region i allocated with PMP_PRI_ANY or PMP_PRI_TOP:
- *   C1  it overlaps no other region but the OS region;
- *   C2  its entries lie strictly between the SM entry and the OS entry;
- *   C3  no other region uses its entries, and programmed alone, its entry
+ *   K1  it overlaps no other region but the OS region;
+ *   K2  its entries lie strictly between the SM entry and the OS entry;
+ *   K3  no other region uses its entries, and programmed alone, its entry
  *       matches exactly [addr, addr + size);
- *   C5  a failed allocation changes nothing.
+ *   K4  a failed allocation changes nothing.
  * The PMP CSRs are modeled as arrays; pmpaddr keeps 54 bits (56-bit
  * physical addresses), and a region ends below 2^56.
  */
@@ -106,7 +106,7 @@ void harness(void) {
                 prio[r] = pri, last = r;
             else
                 A(reg_bitmap == rb && region_def_bitmap == db,
-                  "C5: a failed allocation changes nothing");
+                  "K4: a failed allocation changes nothing");
         } else {
             int r;
             __CPROVER_assume(r >= 0 && r < PMP_MAX_N_REGION && is_pmp_region_valid(r));
@@ -131,11 +131,11 @@ void harness(void) {
     if (j != os)
         A((u128)region_get_addr(i) + region_get_size(i) <= region_get_addr(j) ||
               (u128)region_get_addr(j) + region_get_size(j) <= region_get_addr(i),
-          "C1: regions are disjoint");
+          "K1: regions are disjoint");
     if (i != sm)
         A(entry_lo(i) > entry_hi(sm) && entry_hi(i) < PMP_N_REG - 1,
-          "C2: entries between the SM and OS entries");
-    A(entry_hi(i) < entry_lo(j) || entry_hi(j) < entry_lo(i), "C3: no shared PMP entry");
+          "K2: entries between the SM and OS entries");
+    A(entry_hi(i) < entry_lo(j) || entry_hi(j) < entry_lo(i), "K3: no shared PMP entry");
 
     for (int k = 0; k < PMP_N_REG; k++) {
         pmp_addr[k] = 0;
@@ -146,5 +146,5 @@ void harness(void) {
     __CPROVER_assume(x < ((u128)1 << PA_BITS));
     u128 lo = region_get_addr(i), hi = lo + region_get_size(i);
     A(entry_matches(region_register_idx(i), x) == (lo <= x && x < hi),
-      "C3: the entry matches exactly the region");
+      "K3: the entry matches exactly the region");
 }
