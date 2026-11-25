@@ -49,7 +49,7 @@
   [H8], [SM が SBI の呼び出し元の指定したアドレスを読み書きするのは、呼び出し元の権限での PMP の検査を経る場合か、呼び出し元エンクレーブ自身の EPM の中か、SM が PMP 領域として登録した範囲の中（UTM と破棄する領域のゼロ化、EPM のハッシュ計算、ADM の検証）に限る],
 )
 
-H3・H4 は検証事項 D4 と表裏であり、設計モデルでは仮定、実装検証では証明対象とする。H8 は `get_sealing_key` で成り立っていなかったので修正した（8節 \#15）。修正後のコードについては CBMC で確かめた（10.4節）。
+H3・H4 は前提 K6（7.1節）と表裏であり、設計モデルでは仮定、実装検証では証明対象とする。H8 は `get_sealing_key` で成り立っていなかったので修正した（8節 \#15）。修正後のコードについては CBMC で確かめた（10.4節）。
 
 = 2. 定数と集合
 
@@ -58,7 +58,7 @@ H3・H4 は検証事項 D4 と表裏であり、設計モデルでは仮定、�
   table.header([*名前*], [*定義*]),
   [`Harts`], [hart の有限集合（2個以上）],
   [`EIDs`], [エンクレーブ ID の有限集合],
-  [`Perm`], [`{NONE, R, RW}`。順序 `NONE < R < RW`。実行権限 X は値域に含めない（A5）],
+  [`Perm`], [`{NONE, R, RW}`。順序 `NONE < R < RW`。実行権限 X は値域に含めない（X1）],
   [`Share`], [`{NONE, RONLY, RW}`],
   [`hostPerm(s)`], [`NONE → NONE`, `RONLY → R`, `RW → RW`],
   [`State`], [`{INVALID, FRESH, RUNNING, STOPPED, DESTROYING}`],
@@ -97,24 +97,18 @@ H3・H4 は検証事項 D4 と表裏であり、設計モデルでは仮定、�
 #table(
   columns: (2fr, 10fr),
   table.header([*変数*], [*意味*]),
-  [`secret[e]`], [`mem[e]` が、エンクレーブが機密とする（自らの意図で公開していない）内容を含む。エンクレーブの書込みで真になり、RONLY / RW での停止（意図した公開）、敵対者の書込み、ゼロ化で偽になる],
-  [`dirty[e]`], [最後に検証に成功してから、所有エンクレーブ以外が書き込めた可能性がある。Create、RW での停止、敵対者の書込みで真になり、内容を実際に検査して成功したときだけ偽に戻る],
   [`sentMeta[e]`], [直近に「正当な出所」から渡されたメタデータ。create の引数、または所有エンクレーブの stop(RW) の引数],
   [`snap[e]`], [直近の stop 時点の `mem[e]`],
-  [`lastShare[e]`], [直近の stop で指定された共有状態],
-  [`dead[e]`], [検証に失敗した（以後、同じ生成のエンクレーブは実行されてはならない）],
-  [`observed`], [敵対者が読み取った `(e, 内容)` の集合],
+  [`lastShare[e]`], [直近の停止の種類。共有つきの停止ではその共有状態、ほかに割込みによる停止、exit、作成直後（停止なし）を区別する],
 )
 
 = 4. 初期状態
 
 ```
 ∀e: state[e] = INVALID, share[e] = NONE, meta[e] = ∅, phase[e] = IDLE,
-    runner[e] = ⊥, epm[e] = utm[e] = adm[e] = ⊥,
-    dirty[e] = FALSE, dead[e] = FALSE
+    runner[e] = ⊥, epm[e] = utm[e] = adm[e] = ⊥
 ∀h: ctx[h] = HOST
 ∀h, e: pmp[h][e] = NONE
-observed = ∅
 ```
 
 = 5. 遷移
@@ -126,13 +120,13 @@ observed = ∅
 === Create(h, e, R_epm, R_utm, R_adm, m0) — ホストが発行
 #table(
   columns: (1fr, 6fr),
-  [ガード], [`ctx[h] = HOST`、`state[e] = INVALID`、`NoOverlap(R_epm, R_adm)`（7.3節 C1）、PMP エントリに空きがある、`|dom(m0)| ≤ SLOT_MAX`],
-  [効果], [`epm[e]' = R_epm`、`utm[e]' = R_utm`、`adm[e]' = R_adm`、`∀h': pmp[h'][e]' = NONE`、`share[e]' = RW`、`meta[e]' = m0`、`state[e]' = FRESH`、`dirty[e]' = TRUE`、`sentMeta[e]' = m0`、`dead[e]' = FALSE`],
+  [ガード], [`ctx[h] = HOST`、`state[e] = INVALID`、`NoOverlap(R_epm, R_adm)`（7.1節 K1）、PMP エントリに空きがある、`|dom(m0)| ≤ SLOT_MAX`],
+  [効果], [`epm[e]' = R_epm`、`utm[e]' = R_utm`、`adm[e]' = R_adm`、`∀h': pmp[h'][e]' = NONE`、`share[e]' = RW`、`meta[e]' = m0`、`state[e]' = FRESH`、`sentMeta[e]' = m0`、`lastShare[e]' = ⊥`],
 )
 
 - `share = RW` は「ホストが ADM を初期化済みで、初回実行前に検証が必要」を表す。
 - `m0` はホスト（敵対者）が与える。初期検証は「ADM が `m0` と整合する」ことだけを保証する。初期状態（`m0` と初期内容）が正しいかどうかは、エンクレーブが正しく起動したかをアテステーションで判断する範疇であり、本モデルの範囲外とする（論文3.6.4節）。
-- ガードが不成立なら何も変化しない（C5）。
+- ガードが不成立なら何も変化しない（K4）。
 
 === RunBegin(h, e) — ホストが発行
 #table(
@@ -170,7 +164,7 @@ create 時点で全 hart の権限が NONE なので、回収段階を経ずに�
 #table(
   columns: (1fr, 6fr),
   [ガード], [`phase[e] = VALIDATING`、かつ `share[e] ≠ RW` または `WF(mem[e], |adm[e]|, meta[e])`（6節）],
-  [効果], [`share[e]' = NONE`、`meta[e]' = ∅`、`share[e] = RW` だった（内容を検査した）場合に限り `dirty[e]' = FALSE`、続けて Enter],
+  [効果], [`share[e]' = NONE`、`meta[e]' = ∅`、続けて Enter],
 )
 
 *Enter*（ValidatePass の効果の一部）：`h = runner[e]` として `pmp[h][e]' = RW`、`ctx[h]' = ENC(e)`、`phase[e]' = IDLE`。
@@ -179,7 +173,7 @@ create 時点で全 hart の権限が NONE なので、回収段階を経ずに�
 #table(
   columns: (1fr, 6fr),
   [ガード], [`phase[e] = VALIDATING`、`share[e] = RW`、`¬WF(mem[e], |adm[e]|, meta[e])`],
-  [効果], [`dead[e]' = TRUE`、`ctx[runner[e]]' = HOST`、`runner[e]' = ⊥`、`phase[e]' = IDLE`、続けて DestroyBody(e)],
+  [効果], [`ctx[runner[e]]' = HOST`、`runner[e]' = ⊥`、`phase[e]' = IDLE`、続けて DestroyBody(e)],
 )
 
 論文3.6.4節「SM は即座にエンクレーブを破棄する」に対応する。
@@ -191,12 +185,12 @@ create 時点で全 hart の権限が NONE なので、回収段階を経ずに�
   [効果（共通）], [`state[e]' = STOPPED`、`share[e]' = s`、`ctx[h]' = HOST`、`runner[e]' = ⊥`、`snap[e]' = mem[e]`、`lastShare[e]' = s`],
   [効果（`s = NONE`）], [`pmp[h][e]' = NONE`、`meta[e]' = ∅`],
   [効果（`s = RONLY`）], [`∀h': pmp[h'][e]' = R`、`meta[e]' = ∅`],
-  [効果（`s = RW`）], [`∀h': pmp[h'][e]' = RW`、`meta[e]' = m`、`sentMeta[e]' = m`、`dirty[e]' = TRUE`],
+  [効果（`s = RW`）], [`∀h': pmp[h'][e]' = RW`、`meta[e]' = m`、`sentMeta[e]' = m`],
 )
 
 - ガード不成立の呼び出し（値域外の `s`、`RW` でメタデータなし）は拒否され、状態は変化しない。
 - 権限付与は原子的とする。付与の途中状態では呼び出し hart は SM 内にあり、エンクレーブは実行されていないため、段階に分けても性質に影響しない。
-- 付与は全 hart が対象であり、他エンクレーブを実行中の hart も含む。共有は非信頼側への公開だからである（A6 は非共有時のみの性質）。
+- 付与は全 hart が対象であり、他エンクレーブを実行中の hart も含む。共有は非信頼側への公開だからである（X2 は非共有時のみの性質）。
 
 === StopInvoluntary(h, e) — タイマ割込みなど、共有指定のない停止
 #table(
@@ -239,15 +233,17 @@ create 時点で全 hart の権限が NONE なので、回収段階を経ずに�
 #table(
   columns: (3fr, 6fr, 10fr),
   table.header([*遷移*], [*ガード*], [*効果*]),
-  [AdvRead(h, e)], [h は e に対して敵対的、`pmp[h][e] ∈ {R, RW}`], [`observed' = observed ∪ {(e, mem[e])}`],
-  [AdvWrite(h, e, v)], [h は e に対して敵対的、`pmp[h][e] = RW`], [`mem[e]' = v`（任意の値）、`dirty[e]' = TRUE`、`secret[e]' = FALSE`],
+  [AdvRead(h, e)], [h は e に対して敵対的、`pmp[h][e] ∈ {R, RW}`], [敵対者が `mem[e]` を読む],
+  [AdvWrite(h, e, v)], [h は e に対して敵対的、`pmp[h][e] = RW`], [`mem[e]' = v`（任意の値）],
   [ホスト用 SBI], [`ctx[h] = HOST`], [5.1節の Create / RunBegin / ResumeBegin / Destroy を任意の引数で試行],
   [悪意エンクレーブ], [`ctx[h] = ENC(e2)`], [e2 について StopShare / Exit を任意の引数で試行],
 )
 
 = 6. 検証関数の仕様
 
-論文は検証関数を一例として扱い、用途に応じて拡張できるものとする。この節の WF は、現在の実装が行う構造の検査の仕様である。データの意味に基づく検査は含まず、論文の今後の課題とする。このため、検証関数の検査（B6、B7）は上限つきの検査にとどめ、上限によらない証明は目標にしない。
+論文は検証関数を一例として扱い、用途に応じて拡張できるものとする。この節の WF は、現在の実装が行う構造の検査の仕様である。データの意味に基づく検査は含まず、論文の今後の課題とする。このため、検証関数の検査（V1、V2）は上限つきの検査にとどめ、上限によらない証明は目標にしない。
+
+SM の保証は、検証関数の中身によらない。SM が保証するのは、検証を必ず、ホストに割り込まれずに行うことと、再開時の内容が検証した時点の内容と同じであること（L3、L8、L9、E2）である。RW 共有後の内容はホストが書けたものであり、検証を通っても値は信頼しない。受理された内容が何を満たすかは検証関数しだいで、SM の保証には含めない。
 
 == 6.1 ADM のデータ構造（論文3.6.3節）
 ADM 先頭からのオフセットで位置を表す。`S` を ADM のサイズとする。
@@ -303,114 +299,196 @@ W5・W6・W10 から、領域は添字の順に並ぶ（`doff_i + dsize_i ≤ ho
 
 == 6.3 検証関数に対する要求
 
-- *健全性（B6）*：検証関数が成功を返す ⇒ `WF(mem, S, meta)`。
-- *安全性（B7）*：任意の `mem`、任意の `meta`、任意の `S > 0` に対し、検証関数は `[0, S)` の外を読まず、何も書かず、桁あふれを起こさず、停止する。
+- *安全性（V1）*：任意の `mem`、任意の `meta`、任意の `S > 0` に対し、検証関数は `[0, S)` の外を読まず、何も書かず、桁あふれを起こさず、停止する。SM が M モードで非信頼の内容を読むための要求であり、検証関数を差し替えても必要である。
+- *仕様との一致（V2）*：サンプルの検証関数が成功を返す ⇒ `WF(mem, S, meta)`。サンプルが自分の仕様どおりに判定することの確認であり、SM の保証の前提ではない。
 
 = 7. 性質
 
-== 7.1 A. アクセス制御（R1）
+この節は、モデルについて述べることを4つに分ける。証明の目標は機密性（E1）と完全性（E2）であり、他はそこに至るための前提か、途中で示す事実である。
 
 #table(
-  columns: (2fr, 5fr, 12fr, 2fr),
-  table.header([*ID*], [*主張*], [*形式的な記述*], [*論文*]),
-  [A1], [作成直後、どの hart も ADM にアクセスできない], [`state[e] = FRESH ⇒ ∀h: pmp[h][e] = NONE`], [3.6.2],
-  [A2], [実行中、ADM にアクセスできるのは実行 hart だけ], [`ctx[h] = ENC(e) ⇒ pmp[h][e] = RW ∧ ∀h2 ≠ h: pmp[h2][e] = NONE`], [3.6.2, 3.8.1],
-  [A3], [所有者以外の権限は、エンクレーブが明示した共有状態を超えない], [`ctx[h] ≠ ENC(e) ∧ adm[e] ≠ ⊥ ⇒ pmp[h][e] ≤ hostPerm(share[e])`], [3.5.2, 3.8.1],
-  [A4], [ホストは権限を保持したままエンクレーブを再開できない], [Enter は `∀h: pmp[h][e] = NONE` のときにだけ起きる], [3.6.5, 3.8.1],
-  [A5], [ADM に実行権限は付かない], [どの hart の ADM 用 PMP エントリも常に X = 0], [3.9.3],
-  [A6], [非共有時、他エンクレーブは ADM にアクセスできない], [`share[e] = NONE ∧ pmp[h][e] ≠ NONE ⇒ ctx[h] = ENC(e)`], [3.6.5],
-  [A7], [共有状態とメタデータはホストから変更できない], [`share[e]`・`meta[e]` を変える遷移は Create(e)、StopShare / StopInvoluntary / Exit（発行元が e）、ValidatePass(e)、DestroyBody(e) に限る], [3.6.4],
-  [A8], [非自発的停止ではホストに権限が渡らない], [StopInvoluntary の後 `share[e] = NONE ∧ ∀h: pmp[h][e] = NONE`], [3.8.1],
-  [A9], [破棄時、エンクレーブが機密とする内容はホストに返る前に消去される], [`adm[e]` が `⊥` になる遷移の直前に `¬secret[e]`], [—],
+  columns: (3fr, 9fr, 6fr, 3fr),
+  table.header([*分類*], [*意味*], [*証明での扱い*], [*ID*]),
+  [仮定（7.1節）], [モデルの外で成り立つとするもの。ハードウェアと、ADM の導入より前から Keystone が満たすべきこと], [証明しない。前提として使う], [H1〜H8、K1〜K6],
+  [設計要件（7.2節）], [SM の各操作がどう動くかという決定事項。5節の遷移規則がこれを定める], [証明しない。モデルの定義である], [R1〜R9],
+  [中間の性質（7.3節）], [E1・E2 を導くために、到達可能なすべての状態について示す必要がある事実], [仮定と設計要件から証明する], [L1〜L10],
+  [最終的な性質（7.4節）], [機密性と完全性], [中間の性質から証明する], [E1、E2],
 )
 
-A3 は `share[e] = NONE` のとき A6 を、実行中（D2 より `share = NONE`）のとき A2 の後半を含意する。
+設計要件は操作1つについての決定であり、中間の性質と最終的な性質は、操作をどんな順序で、どの hart から行っても成り立つという全体についての主張である（複数の hart からの同時発行を含む）。したがって、設計要件を決めただけでは性質は従わず、証明が要る。
 
-A9 は「エンクレーブが意図しない限り ADM の内容は公開されない」（E1）に帰着する。解放は領域をホストに公開する操作なので、A9 は E1 の解放時点での場合である。「解放時に `mem[e] = 0`」とは述べない。RW 共有のまま破棄されると、ゼロ化から解放までの間にホストが書き込めるため、この形は成り立たない（TLC で反例を確認）。そのとき残るのはホスト自身が書いた内容であり、エンクレーブが機密とする内容ではない。
+7.5節には、設計要件から従うが E1・E2 の導出には使わない性質（X1〜X4）を、7.6節には検証関数についての性質（V1、V2）を置く。ID は証明の流れの順に振ってある。TLA+ と Rocq の性質の名前は、この ID で始まる（7.7節）。
 
-== 7.2 B. 検証の強制（R3）
+== 7.1 仮定
+
+環境についての仮定は 1.4節の H1〜H8 である。これに加えて、次を Keystone 本体に対する前提とする。どれも ADM の導入より前から Keystone が満たすべき性質であり、ADM の安全性の証明では前提として使う。
 
 #table(
-  columns: (2fr, 5fr, 12fr, 2fr),
-  table.header([*ID*], [*主張*], [*形式的な記述*], [*論文*]),
-  [B1], [ホストが書けた後は、必ず検証を経てから再開する], [`ctx[h] = ENC(e) ⇒ ¬dirty[e]`], [3.6.4, 3.8.2],
-  [B2], [検証開始から再開まで、ホストは書き込めない], [`phase[e] = VALIDATING ⇒ ∀h: pmp[h][e] = NONE`], [3.5.2, 3.8.2],
-  [B3], [検証に失敗したエンクレーブは二度と実行されない], [`dead[e] ⇒ state[e] ∈ {DESTROYING, INVALID} ∧ ∀h: ctx[h] ≠ ENC(e)`（同じ ID で Create し直すまで）], [3.6.4],
-  [B4], [検証には、正当な出所から直近に渡されたメタデータが使われる], [`phase[e] = VALIDATING ∧ share[e] = RW ⇒ meta[e] = sentMeta[e]`], [3.6.4],
-  [B5], [初回実行は必ず検証を経る], [FRESH から `ctx[h] = ENC(e)` に至る経路は ValidatePass を通る（B1 と Create の `dirty' = TRUE` から従う）], [3.6.4],
-  [B6], [検証関数は健全である], [6.3節], [3.6.4],
-  [B7], [検証関数は安全である], [6.3節], [3.8.3],
-  [B8], [検証中に ADM にアクセスできるのは SM だけ], [B2 と同じ式（S/U モードの権限がどの hart にもない）], [3.6.5],
+  columns: (2fr, 4fr, 12fr),
+  table.header([*ID*], [*前提*], [*内容*]),
+  [K1], [保護領域は重ならない], [`NoOverlap`：`adm[e]` は SM 領域、`epm[e]`、`utm[e]`、および `e2 ≠ e` の `epm[e2]`・`adm[e2]` と交わらない],
+  [K2], [エントリの優先度順序], [SM のエントリ < 各エンクレーブの EPM・ADM のエントリ < UTM / ホストOS のエントリ（番号が小さいほど高優先）],
+  [K3], [実効保護範囲は指定どおり], [各エントリがマッチするアドレス集合は、その領域にちょうど一致する。TOR の下限に使うアドレスレジスタの書き換えが、他エントリのマッチ範囲を変えない],
+  [K4], [失敗時に途中状態を残さない], [Create が失敗したとき、全変数が呼び出し前と等しい],
+  [K5], [SBI の発行元制約], [StopShare / StopInvoluntary / Exit は `ctx[h] = ENC(e)` の hart からのみ、かつ対象は自分自身。Create / RunBegin / ResumeBegin / Destroy は `ctx[h] = HOST` からのみ（H7 の帰結）],
+  [K6], [IPI 同期の完了性], [全 hart への PMP 更新は、要求が戻った時点ですべての hart に適用されている。後から起動する hart も含む（H3・H4）],
 )
 
-B2 は「回収 → 検証 → 付与」の順序を不変条件として表したものである。
-
-== 7.3 C. PMP 構成（R2）
-
-#table(
-  columns: (2fr, 3fr, 12fr, 2fr),
-  table.header([*ID*], [*主張*], [*形式的な記述*], [*論文*]),
-  [C1], [ADM は他の保護領域と重ならない], [`NoOverlap`：`adm[e]` は SM 領域、`epm[e]`、`utm[e]`、および `e2 ≠ e` の `epm[e2]`・`adm[e2]` と交わらない], [3.8.3],
-  [C2], [エントリの優先度順序], [SM のエントリ < 各エンクレーブの EPM・ADM のエントリ < UTM / ホストOS のエントリ（番号が小さいほど高優先）], [3.6.1],
-  [C3], [ADM の実効保護範囲は指定どおり], [ADM 用エントリがマッチするアドレス集合 = `adm[e]`。TOR の下限に使うアドレスレジスタの書き換えが、他エントリのマッチ範囲を変えない], [3.6.1, 3.9.2],
-  [C4], [NAPOT 条件に依存しない], [ページ境界に整列した任意の `base` と、ページサイズの倍数である任意の `size > 0` で Create のガードを満たせる（エントリに空きがある限り）], [3.6.1],
-  [C5], [失敗時に途中状態を残さない], [Create が失敗したとき、全変数が呼び出し前と等しい], [—],
-)
-
-C1 が重要なのは、ADM のエントリが他エンクレーブの private memory のエントリより高優先になりうるためである。重なりを許すと、悪意あるエンクレーブが自分の ADM を共有することで他者の private memory を露出できる。
-
-C1 の帰結として、次の2つを検査する。どちらも、あるアドレスにマッチするエンクレーブ用エントリすべての権限を対象に述べるので、エントリ間の優先度の順序によらず成り立つ。
+K1〜K3 から、5節の抽象的な権限 `pmp[h][e]` は物理アドレスに対する実効権限と一致する。
 
 - *private memory の隔離*：e の private memory の各ページについて、e を実行していない hart では、マッチするエントリが e の EPM エントリ（権限なし）だけである。ADM の共有が他エンクレーブの private memory を露出することはない。
-- *ADM 権限の忠実性*：e の ADM の各ページについて、マッチするエントリの権限がちょうど `pmp[h][e]` である。これにより、A・B の性質は抽象的な `pmp[h][e]` から物理アドレスに持ち上がる。
+- *ADM 権限の忠実性*：e の ADM の各ページについて、マッチするエントリの権限がちょうど `pmp[h][e]` である。これにより、7.3節と7.4節の性質は抽象的な `pmp[h][e]` から物理アドレスに持ち上がる。
 
-== 7.4 D. ライフサイクルと並行性
+K1 が要るのは、ADM のエントリが他エンクレーブの private memory のエントリより高優先になりうるためである。重なりを許すと、悪意あるエンクレーブが自分の ADM を共有することで他者の private memory を露出できる。
+
+これらの前提が実際に成り立つかは、10節で別に確認している（K1・K2 と上の2つの帰結は TLA+ と Rocq、K1〜K4 の実装は CBMC、K6 は実装モデル）。確認の結果は ADM の安全性の証明の一部ではなく、前提の裏付けである。
+
+次は安全性に関わらないので、対象外とし、ID を付けない。
+
+- *領域確保の柔軟性*（NAPOT 条件に依存しない）：ページ境界に整列した任意の `base` と、ページサイズの倍数である任意の `size > 0` で Create のガードを満たせる。
+
+== 7.2 設計要件
+
+SM の各操作についての決定事項である。5節の遷移規則がこれを定める。「由来」は、その要件が元の Keystone にあるものか、ADM の導入で加えたものかを示す。
 
 #table(
-  columns: (2fr, 2fr, 12fr),
-  table.header([*ID*], [*主張*], [*形式的な記述*]),
-  [D1], [SBI の発行元制約], [StopShare / StopInvoluntary / Exit は `ctx[h] = ENC(e)` の hart からのみ、かつ対象は自分自身。Create / RunBegin / ResumeBegin / Destroy は `ctx[h] = HOST` からのみ],
-  [D2], [状態整合], [(a) `ctx[h] = ENC(e) ⇒ state[e] = RUNNING ∧ phase[e] = IDLE ∧ share[e] = NONE ∧ meta[e] = ∅` (b) `share[e] = RW ∧ state[e] ≠ INVALID ⇒ meta[e] = sentMeta[e]` (c) `state[e] = INVALID ⇒ adm[e] = ⊥ ∧ share[e] = NONE ∧ meta[e] = ∅` (d) 各 e について `ctx[h] ∈ {ENC(e), SM(e)}` となる h は高々1つ],
-  [D3], [並行 SBI に対する頑健性], [5節の遷移の任意のインターリーブ（複数 hart からの同時発行を含む）で 7.1〜7.3節の不変条件が保たれる],
-  [D4], [IPI 同期の完了性], [RevokeDone のガード `∀h: pmp[h][e] = NONE` が、実装の「回収要求が戻った時点」で成立している（H3・H4 の実装側の証明）],
+  columns: (2fr, 4fr, 13fr, 3fr),
+  table.header([*ID*], [*操作*], [*要件*], [*由来*]),
+  [R1], [作成（Create）], [ADM の権限を全 hart で NONE にする。共有状態を RW、メタデータを作成時の引数とし、初回実行で検証されるようにする], [ADM],
+  [R2], [実行・再開の要求（RunBegin、ResumeBegin）], [FRESH または STOPPED のエンクレーブに対して、ホストだけが発行できる。発行した hart を実行 hart として記録し、SM の処理に入る。実行は検証へ、再開は回収へ進む], [Keystone、ADM],
+  [R3], [回収（RevokeStep、RevokeDone）], [全 hart の ADM の権限を NONE にし、すべて NONE になってから検証へ進む], [ADM],
+  [R4], [検証と進入（ValidatePass）], [検証の段階でだけ進入する。共有状態が RW なら、内容が SM の持つメタデータに対する検証を通ったときに限る。進入時に共有状態を NONE、メタデータを空にし、実行 hart にだけ RW を付与する。内容は変えない], [ADM],
+  [R5], [検証の失敗（ValidateFail）], [進入せず、エンクレーブを破棄する], [ADM],
+  [R6], [停止（StopShare、StopInvoluntary、Exit）], [実行中のエンクレーブ自身だけが発行できる。共有状態とメタデータを引数で置き換える。共有なしなら実行 hart の権限を NONE にし、共有ありなら全 hart に `hostPerm(share)` を付与する。RW 共有にはメタデータを必須とする。割込みによる停止と exit は共有なしとする], [Keystone、ADM],
+  [R7], [破棄（Destroy）], [FRESH または STOPPED のエンクレーブに対して、ホストだけが開始できる。ADM をゼロ化してから解放する。解放時に共有状態、メタデータ、全 hart の権限を消す], [Keystone、ADM],
+  [R8], [共有状態の変更], [共有状態とメタデータを変えるのは R1、R4、R6、R7 の操作だけである], [ADM],
+  [R9], [権限の種類], [ADM に付与する権限は NONE、R、RW のどれかで、実行権限を含まない], [ADM],
 )
 
-== 7.5 E. 上位のセキュリティ性質
+== 7.3 中間の性質
+
+E1・E2 の証明が使う事実である。到達可能なすべての状態について成り立つことを、仮定と設計要件から示す。番号は依存の順で、ある性質の証明は自分より前の性質だけを使う。「使う性質」は、その事実を（直接、または他の中間の性質の証明を通じて）必要とする最終的な性質である。
 
 #table(
-  columns: (2fr, 12fr, 12fr, 3fr),
+  columns: (2fr, 5fr, 11fr, 2fr),
+  table.header([*ID*], [*主張*], [*形式的な記述*], [*使う性質*]),
+  [L1], [実行中・進入中の hart は、そのエンクレーブの実行 hart である], [`ctx[h] ∈ {ENC(e), SM(e)} ⇒ runner[e] = h ∧ state[e] = RUNNING`。`ctx[h] = ENC(e)` なら `phase[e] = IDLE`], [E1、E2],
+  [L2], [作成直後、どの hart も ADM にアクセスできない], [`state[e] = FRESH ⇒ ∀h: pmp[h][e] = NONE`], [E1、E2],
+  [L3], [検証中は、どの hart も ADM にアクセスできない（SM だけがアクセスする）], [`phase[e] = VALIDATING ⇒ ∀h: pmp[h][e] = NONE`], [E1、E2],
+  [L4], [実行中、ADM にアクセスできるのは実行 hart だけ], [`ctx[h] = ENC(e) ⇒ pmp[h][e] = RW ∧ ∀h2 ≠ h: pmp[h2][e] = NONE`], [E1、E2],
+  [L5], [所有者以外の権限は、エンクレーブが明示した共有状態を超えない], [`ctx[h] ≠ ENC(e) ∧ adm[e] ≠ ⊥ ⇒ pmp[h][e] ≤ hostPerm(share[e])`], [E1、E2],
+  [L6], [共有を指定しない停止では、ホストに権限が渡らない], [`state[e] = STOPPED ∧ lastShare[e] ∈ {割込み, exit} ⇒ share[e] = NONE ∧ ∀h: pmp[h][e] = NONE`], [E1],
+  [L7], [破棄時、ADM の内容はホストに返る前に消去される], [`phase[e] = ZEROED ∧ share[e] ≠ RW ⇒ mem[e] = 0`], [E1],
+  [L8], [作成の後と、書き込みを許す停止の後は、エンクレーブに入るまで検証待ちである], [e が FRESH、STOPPED、または実行・再開の処理中で、直近の停止が書き込みを許さないものでなければ（作成直後を含む）、`share[e] = RW`], [E2],
+  [L9], [検証には、正当な出所から直近に渡されたメタデータが使われる], [`share[e] = RW ∧ state[e] ≠ INVALID ⇒ meta[e] = sentMeta[e]`], [E2],
+  [L10], [書き込みを許していなければ、内容は停止時のままである], [e が STOPPED または再開の処理中で、直近の停止が書き込みを許さないものなら、`mem[e] = snap[e]`], [E2],
+)
+
+L3 は「回収 → 検証 → 付与」の順序を不変条件として表したものである。
+
+L7 は、解放（領域をホストに公開する操作）の時点で、エンクレーブの内容が残っていないことを述べる。RW 共有のまま破棄されると、ゼロ化から解放までの間にホストが書き込めるので、「解放時に必ず `mem[e] = 0`」という形は成り立たない（TLC で反例を確認）。そのとき残るのはホスト自身が書いた内容である。ゼロ化の後にエンクレーブは実行されない（L1）。
+
+L8 は、ホストが書けた可能性があるときに検証が省かれないことを保証する。`share[e] = RW` であれば、SM は検証を通った内容でしか進入させない（R4）。共有状態を変えられるのは正当な操作だけ（R8）なので、ホストは RW を他の値に変えて検証を省かせることができない。
+
+== 7.4 最終的な性質
+
+#table(
+  columns: (2fr, 8fr, 13fr, 2fr),
   table.header([*ID*], [*主張*], [*形式的な記述*], [*導出元*]),
-  [E1 機密性], [敵対者が観測できる ADM 内容は、エンクレーブが共有した区間のもの、Create から初回実行までにホスト自身が置いたもの、破棄後に残る内容（ゼロ、またはホスト自身が書いたもの）だけ], [`(e, v) ∈ observed ⇒` v が読まれた時点で `share[e] ∈ {RONLY, RW}`。状態不変条件としては `secret[e] ∧` h が e に対して敵対的 `⇒ pmp[h][e] = NONE`、および A9], [A2, A3, A6, A9],
-  [E2 完全性], [エンクレーブが読む ADM 内容は、自分が残した内容か、検証を通過した内容], [Enter の時点で、`lastShare[e] ∈ {NONE, RONLY}` なら `mem[e] = snap[e]`、`lastShare[e] = RW`（または初回実行）なら `WF(mem[e], |adm[e]|, sentMeta[e])`], [A3, B1, B2, B4, B6],
+  [E1 機密性], [所有者以外の hart が ADM に権限を持つのは、エンクレーブが共有した範囲に限る], [到達可能なすべての状態で次が成り立つ。(1) 所有者以外の権限は共有状態を超えない（L5）。(2) 実行中は、実行 hart 以外に権限がない（L4）。(3) 共有を指定しない停止の後は、共有状態は NONE で、どの hart にも権限がない（L6）。(4) 破棄でゼロ化した後は、RW 共有中でなければ内容はゼロである（L7）。また、エンクレーブに入る遷移は、どの hart も権限を持たないときにだけ起きる（L3）], [L1〜L7],
+  [E2 完全性], [エンクレーブが読む ADM 内容は、自分が残した内容か、SM が検証した内容である], [エンクレーブに入る遷移は `mem[e]` を変えず、その時点で次のどちらかが成り立つ。(a) 直近の停止が書き込みを許さないもので、`mem[e] = snap[e]`（停止時の内容のまま）。(b) それ以外のすべての場合（初回実行と RW 共有の後）で、`mem[e]` は SM が検証関数を `sentMeta[e]` で適用して受理した内容である], [L1〜L5、L8〜L10],
 )
 
-E2 の後半が保証するのは構造（数・型・サイズ・オフセット）だけであり、データ本体の値の正しさは含まない（論文3.8.2節）。
+E1 は権限について述べ、内容についての補助変数を使わない。「共有していないときは、実行中の hart 以外に権限がない」は (1) と (2) から従う。
+
+E2 の要点は、(a) と (b) で場合が尽きることである。「書き込みを許したのに、検証されずに入る」場合がないことは L8 による。
+
+E2 は、検証を通った内容が正しいとは主張しない。RW 共有後の内容はホストが書けたものであり、受理された内容が何を満たすかは検証関数による。サンプルの検証関数が確かめるのは構造（数・型・サイズ・オフセット）だけで、データ本体の値の正しさは含まない（V2、論文3.8.2節）。検証に失敗したエンクレーブがその後どう扱われるか（X3）は、E2 に含めない。
+
+== 7.5 設計要件から従うその他の性質
+
+次の性質は、E1・E2 の導出には使わない。設計モデルでは証明せず、実装モデル（10.3節）で、設計要件が実装で守られていることの確認として検査する。
+
+#table(
+  columns: (2fr, 5fr, 11fr, 3fr),
+  table.header([*ID*], [*主張*], [*形式的な記述*], [*関係*]),
+  [X1], [ADM に実行権限は付かない], [どの hart の ADM 用 PMP エントリも常に X = 0。モデルでは、権限の値域に X がない], [R9],
+  [X2], [非共有時、他エンクレーブは ADM にアクセスできない], [`share[e] = NONE ∧ pmp[h][e] ≠ NONE ⇒ ctx[h] = ENC(e)`], [L5 の帰結],
+  [X3], [検証に失敗したエンクレーブは破棄され、二度と実行されない], [検証に失敗した e について `state[e] ∈ {DESTROYING, INVALID} ∧ ∀h: ctx[h] ≠ ENC(e)`（同じ ID で Create し直すまで）。弱い形は後半だけを述べる], [R5],
+  [X4], [1つのエンクレーブを破棄する hart は高々1つである], [e の破棄の処理中である hart は高々1つ], [R7],
+)
+
+== 7.6 検証関数
+
+#table(
+  columns: (2fr, 5fr, 12fr, 2fr),
+  table.header([*ID*], [*主張*], [*位置付け*], [*論文*]),
+  [V1], [検証関数は安全である], [SM 自身の安全であり、どの検証関数にも課す（6.3節）。モデルは、検証が内容を変えず、SM の外に影響しないことを前提にしている], [3.8.3],
+  [V2], [サンプルの検証関数は、仕様 WF どおりに判定する], [サンプルについての確認である（6.3節）。7.3節と7.4節の証明は WF の中身を使わない], [3.6.4],
+)
+
+== 7.7 TLA+ と Rocq の名前との対応
+
+TLA+（`verif/tla/`）と Rocq（`verif/rocq/`）の性質の名前は、この節の ID で始まる。以前の版では別の ID（A〜E）を使っていた。対応は次のとおり。
+
+#table(
+  columns: (2fr, 3fr, 12fr),
+  table.header([*ID*], [*以前の ID*], [*TLA+ と Rocq の名前*]),
+  [K1], [C1], [`K1_RegionsDisjoint`（`ADMRegions`）],
+  [K2], [C2], [`K2_SMNotShadowed`（`ADMRegions`）],
+  [K3], [C3], [—（CBMC の `pmp_regions.c`）],
+  [K4], [C5], [—（CBMC の `pmp_regions.c`）],
+  [K5], [D1], [—（遷移のガードとして置く）],
+  [K6], [D4], [—（実装モデルは、これを仮定せずに検査する）],
+  [L1], [D2(a), D2(d)], [`L1_RunnerConsistent`],
+  [L2], [A1], [`L2_InitialProtection`],
+  [L3], [B2, B8], [`L3_NoAccessDuringValidation`],
+  [L4], [A2], [`L4_ExclusiveWhileRunning`],
+  [L5], [A3], [`L5_OnlyExplicitGrant`],
+  [L6], [A8], [`L6_NoGrantWithoutShare`],
+  [L7], [A9], [`L7_ZeroedBeforeRelease`],
+  [L8], [B1, B5], [`L8_PendingValidation`],
+  [L9], [B4, D2(b)], [`L9_FreshMetadata`],
+  [L10], [E2], [`L10_ContentsPreserved`],
+  [E1], [E1, A4], [`E1_Confidentiality`、`E1_RevokedBeforeEnter`],
+  [E2], [E2], [`E2_Integrity`],
+  [X1], [A5], [—（権限の値域による）],
+  [X2], [A6], [`X2_IsolatedWhenNotShared`（実装モデル）],
+  [X3], [B3], [`X3_FailClosed`、`X3_NeverRunsAgain`（実装モデル）],
+  [X4], [D3], [`X4_SingleDestroyer`（実装モデル）],
+  [V1], [B7], [—（CBMC の `b7.c`）],
+  [V2], [B6], [—（CBMC の `b6.c`）],
+  [—], [C4], [領域確保の柔軟性。検査の対象から外した],
+  [—], [D3], [任意の順序で成り立つこと（7節の冒頭）],
+)
+
+以前の版にあって、いまはない性質は次のとおり。A6 と B3 は X2、X3 として実装モデルに残した。A7（共有状態の変更元）は設計要件 R8 そのものである。D2(c) などの状態の整合は、E1・E2 に使わないので外した。E1 の以前の形（補助変数 `secret` による、内容についての形）と B1（補助変数 `dirty` による形）は、権限の形の E1 と L8 に置き換えた。
 
 = 8. 論文と実装の差分
 
-コード読解で見つけた候補である。\#1, \#5, \#6, \#7, \#11, \#12, \#13 は、10.3節の実装モデルで7節の性質に対する影響を検査した。その他はモデル化の範囲外か、コードレベルで扱う項目である。
+コード読解で見つけた候補である。\#1, \#5, \#6, \#7, \#11, \#12, \#13 は、10.3節の実装モデルで7節の性質に対する影響を検査した。その他はモデル化の範囲外か、コードレベルで扱う項目である。\#2〜\#4 と \#16 は、サンプルの検証関数とエンクレーブ側のライブラリの問題であり、SM の仕組みの保証（7.3〜7.5節の性質）を破るものではない。
 
 \#1〜\#7, \#11〜\#16 は修正済みである（\#16 のライブラリとランタイム以外は `sm/src/`）。\#16 は、WF に W10〜W12 を加えて SM で検査し（`adm.c`）、ライブラリとランタイムを直した（`sdk/src/edge/adm.c`、`runtime/call/syscall.c`）。領域の削除は、他の領域を動かさない方式に変えた。\#15 は、2つのバッファが呼び出し元エンクレーブの EPM の中にあることを確かめ、識別子の長さを 1024 バイトまでに制限した（`enclave.c`）。\#14 は10.4節の CBMC による検査に基づいて `pmp.c` を修正した。\#2〜\#4 は10.4節の CBMC による検査に基づいて `adm.c` を修正した。\#1, \#5 は10.3節の `FixValidateFail`、`FixStaleMeta` の方式で修正した（`enclave.c`）。\#6, \#11, \#12 は、`stop_enclave_with_share` で引数と状態を先に検査し、`destroy_enclave` のガードを FRESH / STOPPED に限った。\#7, \#13 は10.3節の `FixHartRestart`（`init_resend`）、`FixNonRetSuspend`、`FixStopping` の方式で修正した（`pmp.c`、`ipi.c`、`sm.c`、`enclave.c`）。\#7 の送り直しは、最初の修正に競合が残っていたので直した（10.3節）。表の「実装」欄は修正前の記述である。
 
 #table(
   columns: (1fr, 3fr, 6fr, 8fr, 7fr),
   table.header([*\#*], [*関係する性質*], [*設計モデル*], [*実装*], [*場所*]),
-  [1], [B3, A9], [検証失敗でエンクレーブを破棄], [エラーを返すだけ。`state = RUNNING`・`n_thread = 1` のまま残る。この状態では resume（`n_thread < MAX_ENCL_THREADS` が偽）も destroy（`state <= STOPPED` が偽）も受理されないため、実行はされないが、ゼロ化と PMP エントリ解放も行われない], [`enclave.c` `run_enclave`, `resume_enclave`],
-  [2], [B6 (W2)], [領域数と UID 集合が `meta` と一致], [ADM 側の `data_n` 個だけを走査する。`meta` にある領域が ADM に無くても成功する。UID の重複も検査しない], [`adm.c` `validate_adm_regions`],
-  [3], [B6 (W7)], [領域ヘッダの `type` を `meta` と照合], [領域ヘッダの `type` フィールドは読まれない。サイズ検査には `meta` 側の型を使う], [同上],
-  [4], [B6 (W3, W4, W6), B7], [桁あふれなしの範囲検査、ヘッダとデータ本体の非重複], [`data->offset + data->size` に桁あふれ検査がない。データ本体が ADM ヘッダや領域ヘッダと重なる配置を排除しない。最後の領域には後続との重なり検査がない。CBMC ではさらに、領域ヘッダ同士・領域ヘッダと ADM ヘッダの重なりと、`meta` の大きさ × 要素幅の桁あふれを見つけた（10.4節）], [同上],
-  [5], [B4, D2(a)], [stop のたびに `meta` を置き換え、`RW` 以外では空にする], [先頭 `count` 個だけ上書きし、残りは以前の値のまま。`NONE` / `RONLY` でメタデータを渡すと保存され、resume でも消去されない], [`enclave.c` `stop_enclave_with_share`],
-  [6], [A7, D2], [値域外の `s` は拒否], [`share_type` を検査せずに格納する（`DEFAULT_NOPERM` では後段で `NONE` に補正される）。`state ≠ RUNNING` でも `share` を更新してから失敗を返す], [同上、`context_switch_to_host`],
-  [7], [D4 (H4)], [全 hart が同期対象], [IPI の対象は、その時点で interruptible な hart（STARTED または SUSPENDED）の集合。加えて、HSM の hart_stop / hart_start で再起動した hart は、OpenSBI の warm boot から `sm_init(false)` → `pmp_init()` を通り、SM と OS の領域だけで PMP を初期化する。既存エンクレーブのエントリは設定されない。非保持型サスペンドから復帰した hart は `init_warm_resume` を通り、`sbi_hart_pmp_configure` がルートドメインの「全メモリ」領域を SM のどのエントリよりも高い優先度で設定する。`final_init` は呼ばれない], [`ipi.c` `send_and_sync_pmp_ipi`, `sm.c` `sm_init`, OpenSBI 1.1 `sbi_hsm_hart_interruptible_mask`, `init_warm_startup`, `init_warm_resume`],
+  [1], [X3], [検証失敗でエンクレーブを破棄], [エラーを返すだけ。`state = RUNNING`・`n_thread = 1` のまま残る。この状態では resume（`n_thread < MAX_ENCL_THREADS` が偽）も destroy（`state <= STOPPED` が偽）も受理されないため、実行はされないが、ゼロ化と PMP エントリ解放も行われない], [`enclave.c` `run_enclave`, `resume_enclave`],
+  [2], [V2 (W2)], [領域数と UID 集合が `meta` と一致], [ADM 側の `data_n` 個だけを走査する。`meta` にある領域が ADM に無くても成功する。UID の重複も検査しない], [`adm.c` `validate_adm_regions`],
+  [3], [V2 (W7)], [領域ヘッダの `type` を `meta` と照合], [領域ヘッダの `type` フィールドは読まれない。サイズ検査には `meta` 側の型を使う], [同上],
+  [4], [V2 (W3, W4, W6), V1], [桁あふれなしの範囲検査、ヘッダとデータ本体の非重複], [`data->offset + data->size` に桁あふれ検査がない。データ本体が ADM ヘッダや領域ヘッダと重なる配置を排除しない。最後の領域には後続との重なり検査がない。CBMC ではさらに、領域ヘッダ同士・領域ヘッダと ADM ヘッダの重なりと、`meta` の大きさ × 要素幅の桁あふれを見つけた（10.4節）], [同上],
+  [5], [L9, E2], [stop のたびに `meta` を置き換え、`RW` 以外では空にする], [先頭 `count` 個だけ上書きし、残りは以前の値のまま。`NONE` / `RONLY` でメタデータを渡すと保存され、resume でも消去されない], [`enclave.c` `stop_enclave_with_share`],
+  [6], [R6], [値域外の `s` は拒否], [`share_type` を検査せずに格納する（`DEFAULT_NOPERM` では後段で `NONE` に補正される）。`state ≠ RUNNING` でも `share` を更新してから失敗を返す], [同上、`context_switch_to_host`],
+  [7], [K6 (H4)], [全 hart が同期対象], [IPI の対象は、その時点で interruptible な hart（STARTED または SUSPENDED）の集合。加えて、HSM の hart_stop / hart_start で再起動した hart は、OpenSBI の warm boot から `sm_init(false)` → `pmp_init()` を通り、SM と OS の領域だけで PMP を初期化する。既存エンクレーブのエントリは設定されない。非保持型サスペンドから復帰した hart は `init_warm_resume` を通り、`sbi_hart_pmp_configure` がルートドメインの「全メモリ」領域を SM のどのエントリよりも高い優先度で設定する。`final_init` は呼ばれない], [`ipi.c` `send_and_sync_pmp_ipi`, `sm.c` `sm_init`, OpenSBI 1.1 `sbi_hsm_hart_interruptible_mask`, `init_warm_startup`, `init_warm_resume`],
   [8], [6.1], [ADM ヘッダに ADM サイズを持つ], [SM 側の `AdmHeader` にサイズのフィールドはなく、`free_list` がある。サイズは PMP 領域情報から得る], [`adm.h`],
   [9], [範囲], [`DEFAULT_NOPERM` 固定], [`create_args.adm_protection` で `DEFAULT_READ` を選べる。実装検証では `DEFAULT_NOPERM` を前提条件とする], [`enclave.c` `create_enclave`],
-  [10], [C4], [—], [領域の `base` と `size` はページ（4 KiB）粒度に限る。TOR 自体の 4 バイト粒度より粗い], [`pmp.c` `pmp_region_init`],
-  [11], [D3, A9], [Destroy のガードは `state ∈ {FRESH, STOPPED}`], [ガードは `state >= 0 ∧ state <= STOPPED` で、`DESTROYING`（= 0）と `ALLOCATED` も通る。破棄処理中に別 hart から同じ ID への destroy が受理されうる（元の Keystone 由来）], [`enclave.c` `destroy_enclave`, `ENCLAVE_EXISTS`],
-  [12], [A2, A9, D2, E1], [値域外の引数は、状態を変えずに拒否], [`type_info == NULL` かつ `share_type == RW` の検査が、`n_thread` を減らして `state = STOPPED` にした後にある。この場合はホストへ切り替えずにエラーを返すため、エンクレーブは実行を続けるが、SM 上は `STOPPED`・`n_thread = 0` になる（実装モデルを作る際のコード読解で見つけた）], [`enclave.c` `stop_enclave_with_share`],
-  [13], [A1〜A4, A6, A8, B1, B2, E1, E2], [停止は原子的。STOPPED になった時点で PMP の切り替えは完了している], [`stop_enclave_with_share`、`stop_enclave`、`exit_enclave` は、ロック内で `state = STOPPED` にしてロックを外し、その後で `context_switch_to_host` を呼ぶ。この関数は、その時点の `share` を読んで `pmp_set_global` / `pmp_set_keystone` を行い、`threads[0]` のレジスタ文脈を入れ替える。ロックを外してから切り替えが終わるまでの間に、別の hart からの resume / destroy が受理される（実装モデルの検査で見つけた。ロックの外で切り替える構造は元の Keystone に由来する）], [`enclave.c` `stop_enclave_with_share`, `stop_enclave`, `exit_enclave`, `context_switch_to_host`],
-  [14], [C2, C3], [ADM・EPM のエントリは SM と OS のエントリの間にあり、他の領域とエントリを共有しない], [UTM（`PMP_PRI_BOTTOM`）は OS 領域と最下位のレジスタを共有する。UTM を解放すると `reg_bitmap` のそのビットが消え、以後 `PMP_PRI_ANY` の割り当て（EPM・ADM）がレジスタ1〜6を使い切ると、最下位のレジスタを受け取る。その領域のエントリは、ホストへの切り替えのたびに OS 領域（全メモリ・全権限）で上書きされる。ホストがエンクレーブの作成と破棄を繰り返すだけで起きる（CBMC の検査で見つけた。元の Keystone に由来する）], [`pmp.c` `get_free_reg_idx`, `get_conseq_free_reg_idx`, `pmp_region_free_atomic`],
+  [10], [領域確保の柔軟性], [—], [領域の `base` と `size` はページ（4 KiB）粒度に限る。TOR 自体の 4 バイト粒度より粗い], [`pmp.c` `pmp_region_init`],
+  [11], [X4, E1], [Destroy のガードは `state ∈ {FRESH, STOPPED}`], [ガードは `state >= 0 ∧ state <= STOPPED` で、`DESTROYING`（= 0）と `ALLOCATED` も通る。破棄処理中に別 hart から同じ ID への destroy が受理されうる（元の Keystone 由来）], [`enclave.c` `destroy_enclave`, `ENCLAVE_EXISTS`],
+  [12], [L1, L4, L7, E1], [値域外の引数は、状態を変えずに拒否], [`type_info == NULL` かつ `share_type == RW` の検査が、`n_thread` を減らして `state = STOPPED` にした後にある。この場合はホストへ切り替えずにエラーを返すため、エンクレーブは実行を続けるが、SM 上は `STOPPED`・`n_thread = 0` になる（実装モデルを作る際のコード読解で見つけた）], [`enclave.c` `stop_enclave_with_share`],
+  [13], [L2〜L7, L10, E1, E2, X2], [停止は原子的。STOPPED になった時点で PMP の切り替えは完了している], [`stop_enclave_with_share`、`stop_enclave`、`exit_enclave` は、ロック内で `state = STOPPED` にしてロックを外し、その後で `context_switch_to_host` を呼ぶ。この関数は、その時点の `share` を読んで `pmp_set_global` / `pmp_set_keystone` を行い、`threads[0]` のレジスタ文脈を入れ替える。ロックを外してから切り替えが終わるまでの間に、別の hart からの resume / destroy が受理される（実装モデルの検査で見つけた。ロックの外で切り替える構造は元の Keystone に由来する）], [`enclave.c` `stop_enclave_with_share`, `stop_enclave`, `exit_enclave`, `context_switch_to_host`],
+  [14], [K2, K3], [ADM・EPM のエントリは SM と OS のエントリの間にあり、他の領域とエントリを共有しない], [UTM（`PMP_PRI_BOTTOM`）は OS 領域と最下位のレジスタを共有する。UTM を解放すると `reg_bitmap` のそのビットが消え、以後 `PMP_PRI_ANY` の割り当て（EPM・ADM）がレジスタ1〜6を使い切ると、最下位のレジスタを受け取る。その領域のエントリは、ホストへの切り替えのたびに OS 領域（全メモリ・全権限）で上書きされる。ホストがエンクレーブの作成と破棄を繰り返すだけで起きる（CBMC の検査で見つけた。元の Keystone に由来する）], [`pmp.c` `get_free_reg_idx`, `get_conseq_free_reg_idx`, `pmp_region_free_atomic`],
   [15], [H8（E1, E2 の前提）], [SM が読み書きするのは、呼び出し元がアクセスできるメモリだけ], [`get_sealing_key` は、エンクレーブが渡した2つの物理アドレス（鍵の書き込み先、識別子の読み出し元）を M モードでそのまま使い、範囲を検査しない。識別子の長さにも上限がなく、SM のスタック上の可変長配列の大きさになる。悪意あるエンクレーブは、任意の物理アドレスを鍵と署名（192 バイト）で上書きできる。また、1 バイトの識別子として読ませて導出された鍵を、自分で用意した 256 通りの値の鍵と比べれば、任意の物理アドレスの内容（他のエンクレーブの EPM・ADM、SM の秘密鍵）を読める（コード読解で見つけた。元の Keystone に由来する。EPM の外への書き込みは、UTM を書き込み先にして QEMU で確かめた（10.5節）。読み出しは実行していない）], [`enclave.c` `get_sealing_key`, `sm.c` `sm_derive_sealing_key`],
-  [16], [E2（B6）], [検証を通った ADM は、エンクレーブ側のライブラリで安全に扱える], [検証（W1〜W9）は、領域ヘッダとデータ本体の位置関係、領域の並び順、`free_list` を制約しない。ライブラリはこれらを信頼する。RW 共有中にホストが書き換えると、検証を通ったまま、再開後の領域の追加・削除が ADM の外を書く（`adm_setup_new_hdr` と `adm_remove_region` で大きさの計算が負に回り込む）。ランタイムは syscall の委譲のたびに領域を削除して追加する。ライブラリ自体にも誤りがあった。`adm_remove_region` は、最後以外の領域を消したとき後続の領域ヘッダの `offset` を更新しない。ホストが何もしなくてもデータの位置がずれ、次の検証が失敗する。`adm_reset` は `free_list` にオフセットでなくアドレスを書く（コード読解で見つけ、削除の誤りは単体テストと QEMU で確認した）。`adm_gen_type_info` とランタイムは、固定長配列のメタデータの大きさに、要素数でなくバイト数を入れる（CBMC の検査で見つけた）], [`sdk/src/edge/adm.c`, `runtime/call/syscall.c`, `sm/src/adm.c` `validate_adm_regions`],
+  [16], [V2],[検証を通った ADM は、エンクレーブ側のライブラリで安全に扱える], [検証（W1〜W9）は、領域ヘッダとデータ本体の位置関係、領域の並び順、`free_list` を制約しない。ライブラリはこれらを信頼する。RW 共有中にホストが書き換えると、検証を通ったまま、再開後の領域の追加・削除が ADM の外を書く（`adm_setup_new_hdr` と `adm_remove_region` で大きさの計算が負に回り込む）。ランタイムは syscall の委譲のたびに領域を削除して追加する。ライブラリ自体にも誤りがあった。`adm_remove_region` は、最後以外の領域を消したとき後続の領域ヘッダの `offset` を更新しない。ホストが何もしなくてもデータの位置がずれ、次の検証が失敗する。`adm_reset` は `free_list` にオフセットでなくアドレスを書く（コード読解で見つけ、削除の誤りは単体テストと QEMU で確認した）。`adm_gen_type_info` とランタイムは、固定長配列のメタデータの大きさに、要素数でなくバイト数を入れる（CBMC の検査で見つけた）], [`sdk/src/edge/adm.c`, `runtime/call/syscall.c`, `sm/src/adm.c` `validate_adm_regions`],
 )
 
 = 9. モデルと実装の対応
@@ -431,9 +509,9 @@ E2 の後半が保証するのは構造（数・型・サイズ・オフセッ�
   [エンクレーブ側での領域の追加・削除とメタデータの生成（WF を保つ。10.4節）], [`adm_new_region`、`adm_remove_region`、`adm_gen_type_info`], [`sdk/src/edge/adm.c`],
   [`pmp[h][e]` の単一 hart 更新], [`pmp_set_keystone`], [`sm/src/pmp.c`],
   [`pmp[h][e]` の全 hart 更新], [`pmp_set_global` → `send_and_sync_pmp_ipi`], [`sm/src/pmp.c`, `sm/src/ipi.c`],
-  [領域の重なり検査（C1）], [`detect_region_overlap`、`pmp_region_init`], [`sm/src/pmp.c`],
-  [TOR / NAPOT の選択と配置（C2〜C4）], [`pmp_region_init`、`tor_region_init`、`napot_region_init`], [`sm/src/pmp.c`],
-  [発行元制約（D1）], [`sbi_ecall_keystone_enclave_handler`（`cpu_is_enclave_context`）], [`sm/src/sm-sbi-opensbi.c`],
+  [領域の重なり検査（K1）], [`detect_region_overlap`、`pmp_region_init`], [`sm/src/pmp.c`],
+  [TOR / NAPOT の選択と配置（K2、K3、領域確保の柔軟性）], [`pmp_region_init`、`tor_region_init`、`napot_region_init`], [`sm/src/pmp.c`],
+  [発行元制約（K5）], [`sbi_ecall_keystone_enclave_handler`（`cpu_is_enclave_context`）], [`sm/src/sm-sbi-opensbi.c`],
   [`state[e]`], [`enclaves[eid].state`（実装の `ALLOCATED` は ID 確保から create 完了までの中間状態。設計モデルでは Create を原子的に扱うため現れない。実装モデルにはある）], [`sm/src/enclave.h`],
   [`share[e]`, `meta[e]`], [`enclaves[eid].adm_state_info`], [`sm/src/enclave.h`, `sm/src/adm.h`],
 )
@@ -447,58 +525,51 @@ E2 の後半が保証するのは構造（数・型・サイズ・オフセッ�
 #table(
   columns: (3fr, 4fr, 9fr),
   table.header([*性質*], [*仕様・構成*], [*結果と扱い*]),
-  [A1〜A4, A6〜A9], [`ADM.tla` / `ADM.cfg`（hart 3、エンクレーブ 2）], [反例なし],
-  [A5], [同上], [権限の値域に X がないため、モデルの構成上成り立つ],
-  [B1〜B5, B8], [同上], [反例なし],
-  [B6, B7], [—], [検証関数そのものの性質。10.4節で CBMC により検査],
-  [C1, C2 と C1 の帰結], [`ADMRegions.tla` / `ADMRegions.cfg`（hart 2、エンクレーブ 2、ページ 5）], [反例なし。UTM は配置していない（最低優先度のエントリの下にあるので、重なっても ADM のエントリが優先する）。実装の重なり検査は10.4節で検査した],
-  [C3], [—], [TOR / NAPOT の符号化は実装の事項。モデルでは「エントリは自分の領域にちょうどマッチする」と仮定し、実装は10.4節の CBMC で検査した],
-  [C4], [`ADMRegions.tla`], [2 の冪でない、または整列していない ADM を持つエンクレーブが実行状態に到達することを確認],
-  [C5], [—], [遷移を原子的としているため、モデルの構成上成り立つ。実装は10.4節で検査した],
-  [D1, D2], [`ADM.tla` / `ADM.cfg`], [反例なし],
-  [D3], [同上], [TLC は全インターリーブを探索するので、上の結果に含まれる。ただし 5節の各遷移を原子的としている],
-  [D4], [同上], [設計モデルでは仮定（RevokeDone のガード）。このガードを外すと B2 が破れることを確認],
-  [E1, E2], [同上], [状態不変条件の形で反例なし],
+  [L1〜L10], [`ADM.tla` / `ADM.cfg`（hart 3、エンクレーブ 2）], [反例なし],
+  [E1, E2], [同上], [反例なし。E1 は状態不変条件（`E1_Confidentiality`）と進入時の遷移の性質（`E1_RevokedBeforeEnter`）、E2 は遷移の性質（`E2_Integrity`）],
+  [X1], [同上], [権限の値域に X がないため、モデルの構成上成り立つ。X2〜X4 は実装モデルで検査する（10.3節）],
+  [並行性], [同上], [TLC は全インターリーブを探索するので、上の結果は任意の順序について成り立つ。ただし 5節の各遷移を原子的としている],
+  [K1, K2 と K1 の帰結], [`ADMRegions.tla` / `ADMRegions.cfg`（hart 2、エンクレーブ 2、ページ 5）], [反例なし。UTM は配置していない（最低優先度のエントリの下にあるので、重なっても ADM のエントリが優先する）。実装の重なり検査は10.4節で検査した],
+  [K3], [—], [TOR / NAPOT の符号化は実装の事項。モデルでは「エントリは自分の領域にちょうどマッチする」と仮定し、実装は10.4節の CBMC で検査した],
+  [K4], [—], [遷移を原子的としているため、モデルの構成上成り立つ。実装は10.4節で検査した],
+  [K6], [同上], [設計モデルでは仮定（RevokeDone のガード）。このガードを外すと L3 が破れることを確認],
+  [V1], [—], [SM 自身の安全。10.4節で CBMC により検査],
+  [V2], [—], [サンプルの検証関数についての確認。10.4節で CBMC により検査（上限つき）],
 )
 
 検査が空虚でないことは、次の2つで確かめている。
 
-- *到達可能性*：RW 共有の検証を通って再開、2つのエンクレーブの同時実行、共有中の ADM が他エンクレーブの hart から書ける状態、回収の途中状態、検証が失敗する状態、非 NAPOT な ADM での実行、のすべてに到達する。
-- *変異試験*：回収段階の省略（A2 が破れる）、全 hart の回収を待たない（B2）、内容を検査しない（B5）、他エンクレーブとの重なり検査の省略（C1 と private memory の隔離）で、それぞれ違反が検出される。
+- *到達可能性*：RW 共有の検証を通って再開、2つのエンクレーブの同時実行、共有中の ADM が他エンクレーブの hart から書ける状態、回収の途中状態、検証が失敗する状態、のすべてに到達する。
+- *変異試験*（以前の版のモデルで行ったもの）：回収段階の省略（L4 が破れる）、全 hart の回収を待たない（L3）、内容を検査しない（E2）、他エンクレーブとの重なり検査の省略（K1 と private memory の隔離）で、それぞれ違反が検出される。
 
 == 10.2 Rocq による設計モデルの証明
 
 証明は `verif/rocq/` にある。`make prove` で全証明を検査し、どの定理も公理に依存しないこと（`Print Assumptions` がすべて "Closed under the global context" を返すこと）を確認する。
 
+証明するのは、E1・E2 と中間の性質（L1〜L10）である。不変条件は L1〜L10 を書いた13条件で、条件の名前は性質の ID に合わせてある。`ADMRegions.v` は前提 K1・K2 の裏付けで、E1・E2 の証明はこれを使わない。証明の説明は `SUMMARY.pdf`、証明を自然演繹の証明図に起こしたものは `PROOF.pdf` にある。
+
 TLA+ との違いは保証の範囲である。hart、エンクレーブ、ADM の内容、メタデータを任意の型とし（hart とエンクレーブ ID は等号が決定可能であることだけを仮定する）、構造述語 WF も任意の述語のまま扱う。TLA+ では WF(d, m) を d = m に固定していた。したがって以下の結果は構成の大きさによらない。
 
-方法は次のとおり。`ADM.tla` の遷移を帰納的な遷移関係 `step` として書き写し、帰納的不変条件 `Inv` を定めて、初期状態で成り立ち各遷移で保たれることを示す。7節の性質は `Inv` から導く。遷移の性質（A4、A7、A9、B5 の遷移形、D1）は、到達可能な状態からの1ステップについての定理として述べる。定義と定理を数式で書いたものを付録 A に置く。証明を自然演繹の証明図に起こしたものは `PROOF.pdf` にある（原稿は `docs/PROOF.typ`、図は `docs/prooftree.py` が生成する）。
+方法は次のとおり。`ADM.tla` の遷移を帰納的な遷移関係 `step` として書き写し、帰納的不変条件 `Inv` を定めて、初期状態で成り立ち各遷移で保たれることを示す。L1〜L10 と E1 は `Inv` から導く。E1 の進入時の部分と E2 は、到達可能な状態からの1ステップについての定理として述べる。定義と定理を数式で書いたものを付録 A に置く。証明図の原稿は `docs/PROOF.typ` で、図は `docs/prooftree.py` が生成する。`make prove-figures` は、図を Rocq の補題として書き出して検査する。
 
 #table(
   columns: (3fr, 3fr, 10fr),
   table.header([*性質*], [*ファイル*], [*結果と扱い*]),
-  [A1〜A4, A6〜A9], [`ADM.v`], [証明済み],
-  [A5], [—], [権限の値域に X がないため、モデルの構成上成り立つ],
-  [B1〜B5, B8], [`ADM.v`], [証明済み],
-  [C1, C2 と C1 の帰結], [`ADMRegions.v`], [証明済み。アドレスは任意の型、領域は任意の空でない集合で、連続性や整列は使わない],
-  [D1, D2], [`ADM.v`], [証明済み。D2(d) は「同じエンクレーブを実行中または進入中の hart は高々1つ」という、hart 数によらない形で述べる],
-  [D3], [`ADM.v`], [遷移関係は任意のインターリーブを許すので、上の結果に含まれる。各遷移を原子的としている点は TLA+ と同じ],
-  [D4], [—], [TLA+ と同じく仮定（RevokeDone のガード）],
-  [E1, E2], [`ADM.v`], [状態不変条件の形で証明済み],
+  [L1〜L10], [`ADM.v`], [証明済み],
+  [E1, E2], [`ADM.v`], [証明済み。E1 は状態の性質と進入時の遷移の性質、E2 は進入時の遷移の性質で、任意の検証述語について成り立つ],
+  [X1], [—], [権限の値域に X がないため、モデルの構成上成り立つ],
+  [並行性], [`ADM.v`], [遷移関係は任意のインターリーブを許すので、上の結果は任意の順序について成り立つ。各遷移を原子的としている点は TLA+ と同じ],
+  [K1, K2 と K1 の帰結], [`ADMRegions.v`], [証明済み。アドレスは任意の型、領域は任意の空でない集合で、連続性や整列は使わない],
+  [K6], [—], [TLA+ と同じく仮定（RevokeDone のガード）],
 )
 
 補足：
 
-- *不変条件の補強*：7節の性質だけでは帰納的にならない。主に次を加えている。
-  - 実行中・進入中の hart と `runner` の対応。
-  - RUNNING 以外では phase は IDLE か、破棄中の ZEROED である。
-  - ゼロ化した後は `secret` が偽である（A9 に必要）。
-  - `dirty` なら share = RW である（B1 に必要）。
-  - 最後の停止が RW 共有でなければ share ≠ RW である（E2 に必要）。
+- *不変条件*：L1〜L10 は、単独では帰納的にならないものがある。`Inv` は、L1 を2条件（実行中・進入中の hart は実行 hart である、実行 hart があれば状態と段階が整合する）、L8 を3条件（作成直後は停止の記録がない、書き込みを許す停止の後は共有状態が RW である、書き込みを許さない停止の後は RW でない）に分けて、13条件とする。
 - *TLA+ との対応*：`ValidatePass` と `ValidateFail` は、ガードで runner を名指す（`runner s e = Some h`）。到達可能な状態では TLA+ の `runner[e]` と一致する。
 - *領域付きモデルの網羅性*：`ADMRegions.v` の `step_cases` で、設計モデルの遷移が Create、DestroyFree、エンクレーブの存在を変えない遷移のいずれかであることを示した。したがって領域付きモデルの遷移は、設計モデルのすべての遷移を覆う。
 - *空虚でないこと*：同じモデルに対する TLA+ の到達可能性確認（10.1節）で担保する。
-- *検査時間*：`ADM.v` は4〜5分、最大メモリ約 3.5 GB かかる。汎用の自動証明タクティクで、全遷移と不変条件の全節の組を場合分けしているためである。
+- *検査時間*：`ADM.v` は約3分かかる。汎用の自動証明タクティクで、全遷移と不変条件の全節の組を場合分けしているためである。
 
 == 10.3 実装モデルの検査
 
@@ -507,9 +578,9 @@ TLA+ との違いは保証の範囲である。hart、エンクレーブ、ADM �
 モデル化の要点は次のとおり。
 
 - *PMP*：hart ごとの ADM エントリ（NONE / R / RW / 未設定）で表す。未設定のエントリは最低優先度の OS 領域に落ち、ホスト文脈では全権限、エンクレーブ文脈では権限なしになる。性質はこの実効権限で述べる。
-- *IPI と HSM*：`pmp_set_global` が届くのは interruptible な hart だけである。HSM の hart_stop / hart_start / hart_suspend をモデルに含め、設計モデルで仮定としていた D4 を外した。HSM の状態は、OpenSBI 1.1 の warm boot と復帰の手順に合わせて細分化した（START_PENDING を `sm_init(false)` の前後で分け、STARTED になってから S モードへ移るまでを別の状態とする）。STARTED でない hart と、SM の処理中（M モード）の hart は、ADM への実効権限を持たないものとする。`pmp_set_global` は、記録とマスクの読み出し、マスク内の各 hart への配送、送り直し、の遷移に分けた。その間に HSM の状態が変わりうる。
+- *IPI と HSM*：`pmp_set_global` が届くのは interruptible な hart だけである。HSM の hart_stop / hart_start / hart_suspend をモデルに含め、設計モデルで仮定としていた K6 を外した。HSM の状態は、OpenSBI 1.1 の warm boot と復帰の手順に合わせて細分化した（START_PENDING を `sm_init(false)` の前後で分け、STARTED になってから S モードへ移るまでを別の状態とする）。STARTED でない hart と、SM の処理中（M モード）の hart は、ADM への実効権限を持たないものとする。`pmp_set_global` は、記録とマスクの読み出し、マスク内の各 hart への配送、送り直し、の遷移に分けた。その間に HSM の状態が変わりうる。
 - *停止*：3種類の停止は、ロック内で状態を変える遷移と、ロックの外で `context_switch_to_host` を行う遷移（`StopSwitch`）に分けた。後者は、その時点の `share` を読む。
-- *性質*：7節の性質を、同じ名前・同じ意味のまま実効権限に読み替えた。B3 は、設計どおりの形（破棄される）と弱い形（二度と実行されない）の両方を検査する。
+- *性質*：7節の性質を、同じ名前・同じ意味のまま実効権限に読み替えた。X3 は、設計どおりの形（破棄される）と弱い形（二度と実行されない）の両方を検査する。
 - *修正フラグ*：8節の差分ごとに `Fix*` 定数を設けた。すべて偽が修正前の実装、すべて真が修正版である。\#7 は2つのフラグに分かれ、修正の方式を `RestoreAt` で選ぶ（次項）。
 
 #table(
@@ -557,17 +628,17 @@ TLA+ との違いは保証の範囲である。hart、エンクレーブ、ADM �
 
 - *修正前の実装*（`make impl-original`）：17項目すべてに反例がある。
 - *現在の実装*（`make impl`。すべての差分を修正済みで、修正版と同じ構成）：17項目すべてが成り立つ。
-- *\#1, \#5, \#7, \#13 の修正前*（\#6, \#11, \#12 だけを修正した構成）：\#7 と \#13 による A1〜A4, A6, A8, B1, B2, E1, E2、\#1 による B3（設計どおりの形）、\#5 による B4, B5 に反例がある。\#7 だけを修正しても、\#13 によって同じ性質が破れたままである。
+- *\#1, \#5, \#7, \#13 の修正前*（\#6, \#11, \#12 だけを修正した構成）：\#7 と \#13 による L2〜L7, L10, E1, E2, X2、\#1 による X3（設計どおりの形）、\#5 による L9, E2 に反例がある。\#7 だけを修正しても、\#13 によって同じ性質が破れたままである。
 - *修正版*（`make check-impl`）：hart 3・エンクレーブ 1 の構成と、hart 2・エンクレーブ 2 の構成（データとメタデータを1種類に縮小）で、すべての性質が成り立つ。到達可能性の6項目（RW 共有後の再開、hart 停止中の実行、検証失敗、RW 共有中の hart 再起動、停止の切り替え途中、回収の送り直しの待機）にも到達する。
-- *送り直しの対象の比較*（`make impl-resend`。修正版の `Resend` だけを変える）：`state` では A1〜A4, A6, A8, B1, B2, E1, E2 が破れる。`atomic` では17項目すべてが成り立ち、競合は見えない。
+- *送り直しの対象の比較*（`make impl-resend`。修正版の `Resend` だけを変える）：`state` では L2〜L7, L10, E1, E2, X2 が破れる。`atomic` では17項目すべてが成り立ち、競合は見えない。
 - *\#7 の修正方式の比較*（`make impl-ablation` と `make impl-restart`。修正版の \#7 の部分だけを変える）：
 
   #table(
     columns: (4fr, 3fr, 6fr),
     table.header([*`RestoreAt`*], [*非保持型サスペンドの拒否*], [*結果*]),
     [`init_resend`（OpenSBI の変更なし）], [あり], [17項目すべて成り立つ（修正版）],
-    [`init_resend`], [なし], [A1〜A4, A6, A8, B1, B2, E1, E2 が破れる],
-    [`init`（送り直しなし）], [あり], [A1〜A4, A6, A8, B1, B2, E1, E2 が破れる],
+    [`init_resend`], [なし], [L2〜L7, L10, E1, E2, X2 が破れる],
+    [`init`（送り直しなし）], [あり], [L2〜L7, L10, E1, E2, X2 が破れる],
     [`started`（OpenSBI のパッチ）], [なし], [17項目すべて成り立つ],
   )
 - *切り分け*（`make impl-ablation`）：修正版から修正を1つだけ外したときに破れる性質は次のとおり。
@@ -575,36 +646,36 @@ TLA+ との違いは保証の範囲である。hart、エンクレーブ、ADM �
 #table(
   columns: (2fr, 1fr, 8fr),
   table.header([*外した修正*], [*差分*], [*破れる性質*]),
-  [`FixHartRestart`], [\#7], [A1, A2, A3, A4, A6, A8, B1, B2, E1, E2],
-  [`FixNonRetSuspend`], [\#7], [A1, A2, A3, A4, A6, A8, B1, B2, E1, E2],
-  [`FixStopping`], [\#13], [A1, A2, A3, A4, A6, A8, B1, B2, E1, E2],
+  [`FixHartRestart`], [\#7], [L2〜L7, L10, E1, E2, X2],
+  [`FixNonRetSuspend`], [\#7], [L2〜L7, L10, E1, E2, X2],
+  [`FixStopping`], [\#13], [L2〜L7, L10, E1, E2, X2],
   [`FixNullRW`], [\#12], [17項目すべて],
-  [`FixDestroyGuard`], [\#11], [B4, B5 以外のすべて],
-  [`FixStaleMeta`], [\#5], [B4, B5],
-  [`FixValidateFail`], [\#1], [B3（設計どおりの形のみ。弱い形は成り立つ）],
+  [`FixDestroyGuard`], [\#11], [L9 以外のすべて],
+  [`FixStaleMeta`], [\#5], [L9, E2],
+  [`FixValidateFail`], [\#1], [X3（設計どおりの形のみ。弱い形は成り立つ）],
   [`FixShareType`], [\#6], [なし],
 )
 
 === 主な反例
 
-+ *HSM による hart の再起動（\#7）*：ホストが hart を hart_stop してから hart_start すると、その hart には SM 領域と OS 領域しか設定されない。その hart のホストは、OS 領域を通じて全メモリに全権限を持つ。エンクレーブが別の hart で実行中でも ADM を読み書きでき、A2 と E1 が破れる（EPM も同様と考えられる）。ホストだけで成立し、エンクレーブ側の協力は要らない。元の Keystone に由来する。非保持型サスペンドからの復帰でも同じことが起きる。
++ *HSM による hart の再起動（\#7）*：ホストが hart を hart_stop してから hart_start すると、その hart には SM 領域と OS 領域しか設定されない。その hart のホストは、OS 領域を通じて全メモリに全権限を持つ。エンクレーブが別の hart で実行中でも ADM を読み書きでき、L4 と E1 が破れる（EPM も同様と考えられる）。ホストだけで成立し、エンクレーブ側の協力は要らない。元の Keystone に由来する。非保持型サスペンドからの復帰でも同じことが起きる。
 
   再起動した hart に `sm_init(false)` で設定し直すだけでは足りない（`RestoreAt = init`）。その hart は START_PENDING のまま設定を終え、STARTED になるまでの間に他の hart が行った `pmp_set_global` を受け取らない。たとえば、エンクレーブの create 直後や resume による回収の直後に、その hart だけが古い権限を持ったまま STARTED になる。
 
   送り直しの対象を、ループが見た時点の状態で決めても足りない（`Resend = state`）。反例は次のとおり。hart A が再起動して設定し直す（START_PENDING）。hart B が create の `pmp_set_global` を始め、A はマスクに入らない。A が STARTED になる。B のループは A を START_PENDING でないと見て飛ばす。A には新しいエンクレーブのエントリがなく、エンクレーブの実行中に A のホストが ADM を読み書きできる。
 + *停止と再開の競合（\#13、新規）*：停止した hart がロックを外してから `context_switch_to_host` を終えるまでの間に、別の hart から次のことができる。
-  - resume する。resume の回収（`pmp_set_global(NO_PERM)`）が先に終わり、その後で停止側が RW 共有を全 hart に付与する。エンクレーブは再開しているのに、ホストの hart が RW を持つ（E1、B2）。
-  - destroy してから同じ ID で create する。遅れた `context_switch_to_host` は新しいエンクレーブの `share`（create 直後は RW）を読み、その ADM に全 hart で RW を付与する（A1）。共有を指定しない exit や割込みによる停止でも起きる。
+  - resume する。resume の回収（`pmp_set_global(NO_PERM)`）が先に終わり、その後で停止側が RW 共有を全 hart に付与する。エンクレーブは再開しているのに、ホストの hart が RW を持つ（E1、L3）。
+  - destroy してから同じ ID で create する。遅れた `context_switch_to_host` は新しいエンクレーブの `share`（create 直後は RW）を読み、その ADM に全 hart で RW を付与する（L2）。共有を指定しない exit や割込みによる停止でも起きる。
 
   ホストは停止の直後に resume や destroy を発行するだけでよい。モデル化していないが、`threads[0]` のレジスタ文脈の入れ替えも、resume 側の入れ替えと競合する。
 + *NULL メタデータでの RW 共有（\#12、新規）*：`stop_enclave_with_share` がこの呼び出しを拒否するのは、状態を STOPPED（`n_thread = 0`）にした後である。エンクレーブはエラーを受け取って実行を続ける。ホストは別の hart から次のことができる。
-  - resume して、同じエンクレーブを2つの hart で実行させる（D2d、A2）。
-  - 実行中のエンクレーブを destroy する。ゼロ化の後にエンクレーブが書いた内容が、領域の解放とともにホストへ渡る（A9、E1）。
+  - resume して、同じエンクレーブを2つの hart で実行させる（L1、L4）。
+  - 実行中のエンクレーブを destroy する。ゼロ化の後にエンクレーブが書いた内容が、領域の解放とともにホストへ渡る（L7、E1）。
 
   ランタイムの `dispatch_edgecall_ocall_with_share` は eapp が渡した引数をそのまま SM に渡すので、eapp の呼び出し方ひとつでこの経路に入る。
-+ *二重 destroy（\#11）*：DESTROYING も destroy のガードを通るため、同じ ID への destroy が2つの hart で並行に進みうる。遅れた側が、先に完了した破棄の後に同じ ID で作られた新しいエンクレーブの ADM をゼロ化し、エントリを解除する。新しいエンクレーブの実行中に、その ADM がホストへ露出する（A2、E1）。ホストだけで成立するが、遅れた側の破棄処理と、新しいエンクレーブの作成・実行が交錯するタイミングを要する。元の Keystone に由来する。
-+ *メタデータの残留（\#5）*：NONE または RONLY 共有の停止で渡したメタデータが残り、後の RW 共有の検証に使われる。エンクレーブが今回渡していない UID の領域をホストが置いても、検証を通る（B4、B5）。
-+ *検証失敗（\#1）*：エンクレーブは破棄されず、RUNNING・`n_thread = 1` のまま残る。実行もされないので、B3 の弱い形は成り立つ。ゼロ化と PMP エントリの解放が行われない、資源の問題にとどまる。
++ *二重 destroy（\#11）*：DESTROYING も destroy のガードを通るため、同じ ID への destroy が2つの hart で並行に進みうる。遅れた側が、先に完了した破棄の後に同じ ID で作られた新しいエンクレーブの ADM をゼロ化し、エントリを解除する。新しいエンクレーブの実行中に、その ADM がホストへ露出する（L4、E1）。ホストだけで成立するが、遅れた側の破棄処理と、新しいエンクレーブの作成・実行が交錯するタイミングを要する。元の Keystone に由来する。
++ *メタデータの残留（\#5）*：NONE または RONLY 共有の停止で渡したメタデータが残り、後の RW 共有の検証に使われる。エンクレーブが今回渡していない UID の領域をホストが置いても、検証を通る（L9、E2）。
++ *検証失敗（\#1）*：エンクレーブは破棄されず、RUNNING・`n_thread = 1` のまま残る。実行もされないので、X3 の弱い形は成り立つ。ゼロ化と PMP エントリの解放が行われない、資源の問題にとどまる。
 + *`share_type`（\#6）*：単独では、どの性質も破らない。
 
 === 注意
@@ -620,23 +691,23 @@ TLA+ との違いは保証の範囲である。hart、エンクレーブ、ADM �
 
 ハーネスは `verif/cbmc/` にある。`make cbmc` で、`sm/src/adm.c` の `validate_adm_regions`、`sdk/src/edge/adm.c` のエンクレーブ側ライブラリ、`sm/src/pmp.c` の領域割当を、そのまま CBMC で検査する。
 
-=== 検証関数（B6、B7）
+=== 検証関数（V1、V2）
 
 `validate_adm_regions` について、ADM は大きさ S（2#super[40] 未満）の任意の内容を持つメモリ、メタデータは任意の16エントリとする。算術は128ビットで行い、回り込みによる見逃しを防ぐ。
 
 #table(
   columns: (2fr, 4fr, 8fr),
   table.header([*性質*], [*ハーネス・範囲*], [*結果*]),
-  [B7], [`b7.c`。任意の S > 0、領域数16以下、任意のメタデータ], [ADM の範囲外を読まない、ADM に書き込まない、桁あふれしない、停止する（ループの展開が足りている）ことを確認],
-  [B6], [`b6.c`。S ≥ ADM ヘッダ、領域数 `N_MAX` 以下、メタデータの UID は互いに異なる], [W1〜W12 が成り立つ（`N_MAX` = 2〜6 で確認）。2つの領域を持つ有効な ADM が存在することも確かめ、検査が空虚でないことを確認。メタデータの UID に重複がある場合は、検証が成功しないことを別に確認（`-DDUP_META`、`N_MAX` = 2）],
+  [V1], [`b7.c`。任意の S > 0、領域数16以下、任意のメタデータ], [ADM の範囲外を読まない、ADM に書き込まない、桁あふれしない、停止する（ループの展開が足りている）ことを確認],
+  [V2], [`b6.c`。S ≥ ADM ヘッダ、領域数 `N_MAX` 以下、メタデータの UID は互いに異なる], [W1〜W12 が成り立つ（`N_MAX` = 2〜6 で確認）。2つの領域を持つ有効な ADM が存在することも確かめ、検査が空虚でないことを確認。メタデータの UID に重複がある場合は、検証が成功しないことを別に確認（`-DDUP_META`、`N_MAX` = 2）],
 )
 
 修正前の実装では、次の反例が見つかった（`N_MAX` = 2）。
 
-- B7：`data->offset + data->size` の桁あふれ（\#4）、`meta.size` × 要素幅の桁あふれ。S が ADM ヘッダより小さいと範囲外を読むが、ADM はページ単位なので実際には起きない。
-- B6：W2（UID の重複、期待する領域の欠落。\#2）、W3（領域ヘッダが ADM ヘッダと重なる）、W4（桁あふれ。\#4）、W6（ヘッダ同士・ヘッダとデータ・データ同士の重なり。\#4）、W7（型を照合しない。\#3）、W9（掛け算の桁あふれ）。W1、W5、W8 は成り立っていた。
+- V1：`data->offset + data->size` の桁あふれ（\#4）、`meta.size` × 要素幅の桁あふれ。S が ADM ヘッダより小さいと範囲外を読むが、ADM はページ単位なので実際には起きない。
+- V2：W2（UID の重複、期待する領域の欠落。\#2）、W3（領域ヘッダが ADM ヘッダと重なる）、W4（桁あふれ。\#4）、W6（ヘッダ同士・ヘッダとデータ・データ同士の重なり。\#4）、W7（型を照合しない。\#3）、W9（掛け算の桁あふれ）。W1、W5、W8 は成り立っていた。
 
-最も危険なのは W4 である。可変長配列型の領域に巨大な `size` を書けば、`offset + size` が回り込んで検証を通る。その `size` を信じたエンクレーブは ADM の外を読み書きする。
+エンクレーブ側のライブラリを使うエンクレーブへの影響が最も大きいのは W4 である。可変長配列型の領域に巨大な `size` を書けば、`offset + size` が回り込んで検証を通る。ライブラリはその `size` を信じるので、エンクレーブは ADM の外を読み書きする。
 
 修正（`adm.c`）：
 
@@ -650,7 +721,7 @@ TLA+ との違いは保証の範囲である。hart、エンクレーブ、ADM �
 
 W10〜W12 を足す前の検証関数では、この3条件に反例が出る（`N_MAX` = 2）。ホスト側の SDK が作る最初の ADM と、修正後のライブラリが作る ADM は、W10〜W12 を含む検査を通る（次項と10.5節）。ランタイムは stop のたびにすべての領域をメタデータとして渡す。
 
-保証の範囲：B6 は領域数6以下での結果である（領域数6で約68分）。各条件は高々2つの領域の関係なので、上限を上げても新しい種類の違反は生じないと考えられるが、証明はしていない。領域数16のままでは、記号的な位置からの読み出しが多く、検査が終わらなかった。B7 は領域数16まで含む（検査に約28分）。
+保証の範囲：V2 は領域数6以下での結果である（領域数6で約68分）。各条件は高々2つの領域の関係なので、上限を上げても新しい種類の違反は生じないと考えられるが、証明はしていない。領域数16のままでは、記号的な位置からの読み出しが多く、検査が終わらなかった。V1 は領域数16まで含む（検査に約28分）。
 
 === エンクレーブ側のライブラリ（\#16）
 
@@ -680,24 +751,24 @@ W10〜W12 を足す前の検証関数では、この3条件に反例が出る（
 - 領域ヘッダの位置が 8 の倍数でない ADM が検証を通り、その最後の領域を消すと `free_list` が 8 の倍数でなくなる。W12 に領域ヘッダの位置を加えた。領域ヘッダは SM も M モードで読むので、位置が揃っていることは SM にとっても望ましい。
 - `adm_gen_type_info` とランタイムは、メタデータの大きさにバイト数を入れていた。SM は固定長配列（`STATIC_ARR_16/32/64`）の大きさを要素数として照合するので（6.2節 `SizeOK`）、この型の領域を持つ ADM は、RW 共有の後の検証を必ず落ちる。ライブラリが要素数を入れるようにし、ランタイムは `adm_gen_type_info` を呼ぶようにした。
 
-保証の範囲：領域の数と ADM の大きさは小さい値に限る（上の表）。ADM 内の動的確保（`adm_alloc.c`）は対象外である（1.2節）。
+保証の範囲：領域の数と ADM の大きさは小さい値に限る（上の表）。ADM 内の動的確保（`adm_alloc.c`）は対象外である（1.2節）。ライブラリは検証結果を信頼して ADM をたどる。したがって「ADM の外に書かない」は、サンプルの検証関数（上限つきの検査）を前提にした結果である。検証結果に頼らないエンクレーブは、`offset` と `size` を自分で確かめる必要がある。
 
 削除は他の領域を動かさない。修正前は後ろの領域を前に詰めていたので、それらの領域へのポインタ、ホストに渡す ADM 内オフセット、動的確保のアロケータが持つポインタが、削除のたびに無効になっていた。代わりに、最後以外の領域を消した場所は、それより後ろの領域がすべて消えるまで再利用されない。ランタイムの syscall 用の領域は通常は最後にあるので、この穴は増えない。
 
 ホスト側の SDK（`sdk/src/host/AdditionalDataMemory.cpp`）にも誤りがあった。最初の ADM を作るとき、容量の見積もりが実際の配置より小さく、ADM がほぼ満杯だと末尾を越えて書く（400 バイトの ADM に 64 バイトと 16 バイトの領域を置くと、8 バイト越える。単体テストで確認した）。書く先はホスト自身のメモリで、7節の性質には関係しないが、配置と同じ計算で確かめるように直した。
 
-=== PMP 領域の割当（C1、C2、C3、C5）
+=== PMP 領域の割当（K1〜K4）
 
 `pmp_regions.c` は `sm/src/pmp.c` をそのまま取り込み、PMP の CSR を配列に置き換えて検査する（OpenSBI のヘッダは、SM のビルドに使うパッチ済みのものを使う）。`sm_init` と同じく SM 領域と OS 領域を作った後、任意の K 回の操作（`PMP_PRI_ANY` または `PMP_PRI_BOTTOM` での割り当て、SM・OS 以外の任意の領域の解放）を行い、`PMP_PRI_ANY` / `PMP_PRI_TOP` で作った任意の領域について次を確かめる。物理アドレスは56ビット、pmpaddr は54ビットとする。
 
-- C1：OS 領域を除く他のどの領域とも、アドレス範囲が重ならない。
-- C2：エントリは SM のエントリより後、OS のエントリより前にある。
-- C3：他の領域とエントリを共有しない。その領域だけを書き込んだとき、エントリがマッチするアドレスの集合はちょうど `[addr, addr + size)` である（RISC-V の TOR / NAPOT のマッチ規則で計算する）。
-- C5：割り当てが失敗したとき、`reg_bitmap` と `region_def_bitmap` は変わらない。
+- K1：OS 領域を除く他のどの領域とも、アドレス範囲が重ならない。
+- K2：エントリは SM のエントリより後、OS のエントリより前にある。
+- K3：他の領域とエントリを共有しない。その領域だけを書き込んだとき、エントリがマッチするアドレスの集合はちょうど `[addr, addr + size)` である（RISC-V の TOR / NAPOT のマッチ規則で計算する）。
+- K4：割り当てが失敗したとき、`reg_bitmap` と `region_def_bitmap` は変わらない。
 
-修正前の実装では、C2 と C3（エントリの共有）に反例があった（8節 \#14）。反例は、UTM を割り当てて解放した後に TOR の領域を3つ割り当て（レジスタ1〜6）、さらに NAPOT の領域を割り当てるとレジスタ7（OS と共有）を受け取る、というものである。`PMP_PRI_ANY` の空き探索から最下位のレジスタを除いて修正した後は、K = 6（約27分）と K = 8（約88分）で全項目が成り立つ。TOR・NAPOT 両方の領域と、割り当てと違う順の解放に到達することも確かめた。C3 の符号化（TOR の下限レジスタ、NAPOT のマスク）と C5 は、修正前から成り立っていた。
+修正前の実装では、K2 と K3（エントリの共有）に反例があった（8節 \#14）。反例は、UTM を割り当てて解放した後に TOR の領域を3つ割り当て（レジスタ1〜6）、さらに NAPOT の領域を割り当てるとレジスタ7（OS と共有）を受け取る、というものである。`PMP_PRI_ANY` の空き探索から最下位のレジスタを除いて修正した後は、K = 6（約27分）と K = 8（約88分）で全項目が成り立つ。TOR・NAPOT 両方の領域と、割り当てと違う順の解放に到達することも確かめた。K3 の符号化（TOR の下限レジスタ、NAPOT のマスク）と K4 は、修正前から成り立っていた。
 
-`create_enclave` の失敗時の後始末（C5 のエンクレーブ側）は、コード読解で確認した。割り当てた領域を逆順に解放し、設定した全 hart のエントリを解除してから eid を返す。
+`create_enclave` の失敗時の後始末（K4 のエンクレーブ側）は、コード読解で確認した。割り当てた領域を逆順に解放し、設定した全 hart のエントリを解除してから eid を返す。
 
 === SBI の引数のアドレス（H8、\#15）
 

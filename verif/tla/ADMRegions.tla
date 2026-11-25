@@ -1,7 +1,7 @@
 ----------------------------- MODULE ADMRegions -----------------------------
 (***************************************************************************)
 (* Region placement and PMP entry priority for the ADM design model        *)
-(* (group C, MODEL.typ Section 7.3).                                       *)
+(* (the premises K1 and K2, MODEL.typ Section 7.1).                        *)
 (*                                                                         *)
 (* This module extends ADM with the physical placement of each enclave's   *)
 (* private memory (EPM) and ADM, and derives the permission a hart         *)
@@ -39,10 +39,10 @@ VARIABLES
 varsR == <<vars, epm, adm>>
 
 \* Non-empty contiguous ranges of pages.  No alignment or size restriction:
-\* the ADM entry uses TOR matching (C4).
+\* the ADM entry uses TOR matching.
 Intervals == {{a \in Addr : lo <= a /\ a <= hi} : lo \in Addr, hi \in Addr} \ {{}}
 
-\* C1: the new regions overlap neither each other, the SM, nor any region
+\* K1: the new regions overlap neither each other, the SM, nor any region
 \* of an existing enclave.
 NoOverlap(e, Re, Ra) ==
     /\ Re \cap Ra = {}
@@ -92,10 +92,10 @@ MatchPerms(h, a) ==
         \cup {pmp[e][h] : e \in {x \in EIDs : a \in adm[x]}}
 
 -----------------------------------------------------------------------------
-(* Group C                                                                 *)
+(* The premises K1 and K2 and their consequences                           *)
 
-\* C1: protected regions are pairwise disjoint.
-C1_RegionsDisjoint ==
+\* K1: protected regions are pairwise disjoint.
+K1_RegionsDisjoint ==
     /\ \A e \in EIDs :
         /\ epm[e] \cap adm[e] = {}
         /\ (epm[e] \cup adm[e]) \cap SMRegion = {}
@@ -103,41 +103,27 @@ C1_RegionsDisjoint ==
         e1 # e2 => (epm[e1] \cup adm[e1]) \cap (epm[e2] \cup adm[e2]) = {}
 
 \* Regions exist exactly while the enclave exists.
-C_RegionsFollowLifecycle ==
+K_RegionsFollowLifecycle ==
     \A e \in EIDs : (state[e] = "INVALID") <=> (epm[e] = {} /\ adm[e] = {})
 
-\* C2 (consequence): the SM region is matched by no enclave entry, so the
+\* K2 (consequence): the SM region is matched by no enclave entry, so the
 \* highest-priority entry alone decides, and it grants nothing.
-C2_SMNotShadowed ==
+K2_SMNotShadowed ==
     \A a \in SMRegion, h \in Harts : MatchPerms(h, a) = {}
 
-\* Consequence of C1 for private memory: whatever the priority order of the
+\* Consequence of K1 for private memory: whatever the priority order of the
 \* middle entries, a hart that does not run e gets no access to e's EPM.
 \* In particular, sharing an ADM never exposes another enclave's EPM.
-C_EPMIsolated ==
+K_EPMIsolated ==
     \A e \in EIDs, h \in Harts : \A a \in epm[e] :
         MatchPerms(h, a) = {EpmPerm(h, e)}
 
-\* Consequence of C1 for the ADM: the permission that applies to every page
+\* Consequence of K1 for the ADM: the permission that applies to every page
 \* of e's ADM is exactly pmp[e][h], whatever the priority order.  This
-\* lifts the properties of groups A and B from the abstract pmp[e][h] to
+\* lifts E1 and E2 from the abstract pmp[e][h] to
 \* physical addresses.
-C_ADMPermFaithful ==
+K_ADMPermFaithful ==
     \A e \in EIDs, h \in Harts : \A a \in adm[e] :
         MatchPerms(h, a) = {pmp[e][h]}
-
------------------------------------------------------------------------------
-(* Reachability witness (expected to be VIOLATED)                          *)
-
-IsNapot(R) ==
-    LET n  == Cardinality(R)
-        lo == CHOOSE a \in R : \A b \in R : a <= b
-    IN  /\ n \in {1, 2, 4, 8}
-        /\ lo % n = 0
-
-\* C4: an enclave runs with an ADM whose size is not a power of two or
-\* whose base is not aligned to its size.
-Reach_NonNapotADM ==
-    ~ \E e \in EIDs, h \in Harts : ctx[h] = Enc(e) /\ ~IsNapot(adm[e])
 
 =============================================================================

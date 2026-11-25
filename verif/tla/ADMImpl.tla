@@ -102,10 +102,10 @@ VARIABLES
     gs,         \* gs[h]: the pmp_set_global in progress on hart h, or NoG
     mem,        \* ADM contents
     \* ghost variables (as in ADM.tla)
-    secret, dirty, sentMeta, dead, lastStop, snap
+    sentMeta, dead, lastStop, snap
 
 vars == <<state, nthread, share, slots, ctx, op, hsm, entry, rec, gs, mem,
-          secret, dirty, sentMeta, dead, lastStop, snap>>
+          sentMeta, dead, lastStop, snap>>
 
 Slot     == 1..NSlots
 Perm     == {"NONE", "R", "RW"}
@@ -204,8 +204,8 @@ GBegin(h, e, v, k, row) ==
                              ELSE Harts \ {h},
                     wait |-> {}, k |-> k]]
 
-GOnly == UNCHANGED <<state, nthread, share, slots, ctx, hsm, rec, mem, secret,
-                     dirty, sentMeta, dead, lastStop, snap>>
+GOnly == UNCHANGED <<state, nthread, share, slots, ctx, hsm, rec, mem,
+                     sentMeta, dead, lastStop, snap>>
 
 \* The round: hart x of the mask applies the update.  A hart that left the
 \* mask meanwhile (stopped) does not; it reads the record when it restarts.
@@ -254,8 +254,6 @@ TypeOK ==
     /\ gs       \in [Harts -> GSet \cup {NoG}]
     /\ entry    \in [EIDs -> [Harts -> EntryV]]
     /\ mem      \in [EIDs -> Data]
-    /\ secret   \in [EIDs -> BOOLEAN]
-    /\ dirty    \in [EIDs -> BOOLEAN]
     /\ sentMeta \in [EIDs -> SUBSET Meta]
     /\ dead     \in [EIDs -> BOOLEAN]
     /\ lastStop \in [EIDs -> StopKind]
@@ -273,8 +271,6 @@ Init ==
     /\ rec      = [e \in EIDs |-> "UNSET"]
     /\ gs       = [h \in Harts |-> NoG]
     /\ mem      = [e \in EIDs |-> Zero]
-    /\ secret   = [e \in EIDs |-> FALSE]
-    /\ dirty    = [e \in EIDs |-> FALSE]
     /\ sentMeta = [e \in EIDs |-> {}]
     /\ dead     = [e \in EIDs |-> FALSE]
     /\ lastStop = [e \in EIDs |-> "none"]
@@ -302,8 +298,6 @@ Create(h, e, d, m0) ==
     \* a new region: no hart has an entry for it yet
     /\ GBegin(h, e, "NONE", "create_done", [x \in Harts |-> "UNSET"])
     /\ mem'      = [mem EXCEPT ![e] = d]
-    /\ secret'   = [secret EXCEPT ![e] = FALSE]
-    /\ dirty'    = [dirty EXCEPT ![e] = TRUE]
     /\ sentMeta' = [sentMeta EXCEPT ![e] = {m0}]
     /\ dead'     = [dead EXCEPT ![e] = FALSE]
     /\ lastStop' = [lastStop EXCEPT ![e] = "none"]
@@ -314,7 +308,7 @@ CreateDone(h, e) ==
     /\ state' = [state EXCEPT ![e] = "FRESH"]
     /\ ctx'   = [ctx EXCEPT ![h] = Host]
     /\ op'    = [op EXCEPT ![h] = "none"]
-    /\ UNCHANGED <<nthread, share, slots, hsm, entry, rec, gs, mem, secret, dirty,
+    /\ UNCHANGED <<nthread, share, slots, hsm, entry, rec, gs, mem,
                    sentMeta, dead, lastStop, snap>>
 
 -----------------------------------------------------------------------------
@@ -342,7 +336,6 @@ Fail(h, e) ==
 Accept(e) ==
     /\ share' = [share EXCEPT ![e] = "NONE"]
     /\ slots' = [slots EXCEPT ![e] = NoSlots]
-    /\ dirty' = [dirty EXCEPT ![e] = FALSE]
 
 RunBegin(h, e) ==
     /\ HostReady(h)
@@ -351,7 +344,7 @@ RunBegin(h, e) ==
     /\ nthread' = [nthread EXCEPT ![e] = 1]
     /\ ctx'     = [ctx EXCEPT ![h] = Sm(e)]
     /\ op'      = [op EXCEPT ![h] = "run"]
-    /\ UNCHANGED <<share, slots, hsm, entry, mem, secret, dirty, sentMeta,
+    /\ UNCHANGED <<share, slots, hsm, entry, mem, sentMeta,
                    dead, lastStop, snap>>
 
 RunValidate(h, e) ==
@@ -361,12 +354,12 @@ RunValidate(h, e) ==
             THEN /\ Accept(e) /\ Enter(h, e)
                  /\ UNCHANGED <<state, dead>>
             ELSE /\ Fail(h, e)
-                 /\ UNCHANGED <<share, slots, dirty, entry>>
+                 /\ UNCHANGED <<share, slots, entry>>
        ELSE \* "share state must be ADM_SHARE_RW before running"
             /\ ctx' = [ctx EXCEPT ![h] = Host]
             /\ op'  = [op EXCEPT ![h] = "none"]
-            /\ UNCHANGED <<state, share, slots, dirty, entry, dead>>
-    /\ UNCHANGED <<nthread, hsm, mem, secret, sentMeta, lastStop, snap>>
+            /\ UNCHANGED <<state, share, slots, entry, dead>>
+    /\ UNCHANGED <<nthread, hsm, mem, sentMeta, lastStop, snap>>
 
 ResumeBegin(h, e) ==
     /\ HostReady(h)
@@ -377,7 +370,7 @@ ResumeBegin(h, e) ==
     /\ nthread' = [nthread EXCEPT ![e] = 1]
     /\ ctx'     = [ctx EXCEPT ![h] = Sm(e)]
     /\ op'      = [op EXCEPT ![h] = "resume_revoke"]
-    /\ UNCHANGED <<share, slots, hsm, entry, mem, secret, dirty, sentMeta,
+    /\ UNCHANGED <<share, slots, hsm, entry, mem, sentMeta,
                    dead, lastStop, snap>>
 
 \* "restore default permission": pmp_set_global(rid, PMP_NO_PERM) when
@@ -389,7 +382,7 @@ ResumeRevoke(h, e) ==
        THEN GBegin(h, e, "NONE", "resume_validate", entry[e])
        ELSE /\ op' = [op EXCEPT ![h] = "resume_validate"]
             /\ UNCHANGED <<entry, rec, gs>>
-    /\ UNCHANGED <<state, nthread, share, slots, ctx, hsm, mem, secret, dirty,
+    /\ UNCHANGED <<state, nthread, share, slots, ctx, hsm, mem,
                    sentMeta, dead, lastStop, snap>>
 
 ResumeValidate(h, e) ==
@@ -400,26 +393,23 @@ ResumeValidate(h, e) ==
                    /\ Enter(h, e)
                    /\ UNCHANGED <<state, dead>>
               ELSE /\ Fail(h, e)
-                   /\ UNCHANGED <<share, slots, dirty, entry>>
+                   /\ UNCHANGED <<share, slots, entry>>
          [] share[e] = "RONLY" ->
               /\ share' = [share EXCEPT ![e] = "NONE"]
               /\ slots' = IF FixStaleMeta THEN [slots EXCEPT ![e] = NoSlots]
                           ELSE slots
               /\ Enter(h, e)
-              /\ UNCHANGED <<state, dirty, dead>>
+              /\ UNCHANGED <<state, dead>>
          [] OTHER ->
               /\ Enter(h, e)
-              /\ UNCHANGED <<state, share, slots, dirty, dead>>
-    /\ UNCHANGED <<nthread, hsm, mem, secret, sentMeta, lastStop, snap>>
+              /\ UNCHANGED <<state, share, slots, dead>>
+    /\ UNCHANGED <<nthread, hsm, mem, sentMeta, lastStop, snap>>
 
 -----------------------------------------------------------------------------
 (* Stops, issued by the enclave on hart h (caller: enclave context).       *)
 
 \* Ghost updates of a stop that reaches the host with sharing state s.
 StopGhosts(e, s, kind) ==
-    /\ secret'   = IF s \in {"RW", "RONLY"} THEN [secret EXCEPT ![e] = FALSE]
-                   ELSE secret
-    /\ dirty'    = IF s = "RW" THEN [dirty EXCEPT ![e] = TRUE] ELSE dirty
     /\ lastStop' = [lastStop EXCEPT ![e] = kind]
     /\ snap'     = [snap EXCEPT ![e] = mem[e]]
 
@@ -443,7 +433,7 @@ StopInvoluntary(h, e) ==
        THEN /\ Dec(e)
             /\ ToSwitch(h, e)
             /\ StopGhosts(e, "NONE", "invol")
-       ELSE UNCHANGED <<state, nthread, ctx, op, secret, dirty, lastStop, snap>>
+       ELSE UNCHANGED <<state, nthread, ctx, op, lastStop, snap>>
     /\ UNCHANGED <<slots, hsm, entry, rec, mem, sentMeta, dead>>
 
 \* exit_enclave: the share state is left as it is.
@@ -469,15 +459,15 @@ StopSwitch(h, e) ==
               /\ ctx'   = [ctx EXCEPT ![h] = Host]
               /\ op'    = [op EXCEPT ![h] = "none"]
               /\ UNCHANGED <<rec, gs>>
-    /\ UNCHANGED <<state, nthread, slots, hsm, mem, secret, dirty, sentMeta,
+    /\ UNCHANGED <<state, nthread, slots, hsm, mem, sentMeta,
                    dead, lastStop, snap>>
 
 StopDone(h, e) ==
     /\ ctx[h] = Sm(e) /\ op[h] = "stop_done"
     /\ ctx' = [ctx EXCEPT ![h] = Host]
     /\ op'  = [op EXCEPT ![h] = "none"]
-    /\ UNCHANGED <<state, nthread, share, slots, hsm, entry, rec, gs, mem, secret,
-                   dirty, sentMeta, dead, lastStop, snap>>
+    /\ UNCHANGED <<state, nthread, share, slots, hsm, entry, rec, gs, mem,
+                   sentMeta, dead, lastStop, snap>>
 
 Kind(s) == CASE s = "RONLY" -> "share_ro"
              [] s = "RW"    -> "share_rw"
@@ -499,13 +489,13 @@ StopShare(h, e, s, isNull, p) ==
               \* ILLEGAL_ARGUMENT to the enclave, which keeps running.
               /\ IF stoppable THEN Dec(e) ELSE UNCHANGED <<state, nthread>>
               /\ share' = [share EXCEPT ![e] = "NONE"]
-              /\ UNCHANGED <<slots, ctx, op, entry, secret, dirty, sentMeta,
+              /\ UNCHANGED <<slots, ctx, op, entry, sentMeta,
                              lastStop, snap>>
          [] ~stoppable ->
               \* share and type_info updated, NOT_RUNNING returned.
               /\ share' = [share EXCEPT ![e] = s]
               /\ slots' = [slots EXCEPT ![e] = sl]
-              /\ UNCHANGED <<state, nthread, ctx, op, entry, secret, dirty,
+              /\ UNCHANGED <<state, nthread, ctx, op, entry,
                              sentMeta, lastStop, snap>>
          [] OTHER ->
               /\ Dec(e)
@@ -530,16 +520,15 @@ DestroyBegin(h, e) ==
     /\ state' = [state EXCEPT ![e] = "DESTROYING"]
     /\ ctx'   = [ctx EXCEPT ![h] = Sm(e)]
     /\ op'    = [op EXCEPT ![h] = "d_zero"]
-    /\ UNCHANGED <<nthread, share, slots, hsm, entry, mem, secret, dirty,
+    /\ UNCHANGED <<nthread, share, slots, hsm, entry, mem,
                    sentMeta, dead, lastStop, snap>>
 
 \* 1.a clear all pages
 DestroyZero(h, e) ==
     /\ ctx[h] = Sm(e) /\ op[h] = "d_zero"
     /\ mem'    = [mem EXCEPT ![e] = Zero]
-    /\ secret' = [secret EXCEPT ![e] = FALSE]
     /\ op'     = [op EXCEPT ![h] = "d_unset"]
-    /\ UNCHANGED <<state, nthread, share, slots, ctx, hsm, entry, dirty,
+    /\ UNCHANGED <<state, nthread, share, slots, ctx, hsm, entry,
                    sentMeta, dead, lastStop, snap>>
 
 \* 1.b pmp_unset_global + pmp_region_free_atomic: the region goes back to
@@ -547,7 +536,7 @@ DestroyZero(h, e) ==
 DestroyUnset(h, e) ==
     /\ ctx[h] = Sm(e) /\ op[h] = "d_unset"
     /\ GBegin(h, e, "UNSET", "d_reset", entry[e])
-    /\ UNCHANGED <<state, nthread, share, slots, ctx, hsm, mem, secret, dirty,
+    /\ UNCHANGED <<state, nthread, share, slots, ctx, hsm, mem,
                    sentMeta, dead, lastStop, snap>>
 
 \* 2-3. reset the metadata and encl_free_eid (state := INVALID).
@@ -559,10 +548,9 @@ DestroyReset(h, e) ==
     /\ slots'    = [slots EXCEPT ![e] = NoSlots]
     /\ ctx'      = [ctx EXCEPT ![h] = Host]
     /\ op'       = [op EXCEPT ![h] = "none"]
-    /\ dirty'    = [dirty EXCEPT ![e] = FALSE]
     /\ sentMeta' = [sentMeta EXCEPT ![e] = {}]
     /\ lastStop' = [lastStop EXCEPT ![e] = "none"]
-    /\ UNCHANGED <<hsm, entry, mem, secret, dead, snap>>
+    /\ UNCHANGED <<hsm, entry, mem, dead, snap>>
 
 -----------------------------------------------------------------------------
 (* HSM.  hart_stop and hart_suspend are issued by the host on the hart     *)
@@ -580,7 +568,7 @@ Cleared(h)  == [e \in EIDs |-> [entry[e] EXCEPT ![h] = "UNSET"]]
 HsmOnly(h, st) ==
     /\ hsm' = [hsm EXCEPT ![h] = st]
     /\ UNCHANGED <<state, nthread, share, slots, ctx, op, rec, gs, mem,
-                   secret, dirty, sentMeta, dead, lastStop, snap>>
+                   sentMeta, dead, lastStop, snap>>
 
 HartStop(h) ==
     /\ HostReady(h)
@@ -649,8 +637,7 @@ EncWrite(h, e, d) ==
     /\ ctx[h] = Enc(e)
     /\ Eff(e, h) = "RW"
     /\ mem'    = [mem EXCEPT ![e] = d]
-    /\ secret' = [secret EXCEPT ![e] = TRUE]
-    /\ UNCHANGED <<state, nthread, share, slots, ctx, op, hsm, entry, dirty,
+    /\ UNCHANGED <<state, nthread, share, slots, ctx, op, hsm, entry,
                    sentMeta, dead, lastStop, snap>>
 
 AdvWrite(h, e, d) ==
@@ -658,8 +645,6 @@ AdvWrite(h, e, d) ==
     /\ state[e] # "INVALID"
     /\ Eff(e, h) = "RW"
     /\ mem'    = [mem EXCEPT ![e] = d]
-    /\ secret' = [secret EXCEPT ![e] = FALSE]
-    /\ dirty'  = [dirty EXCEPT ![e] = TRUE]
     /\ UNCHANGED <<state, nthread, share, slots, ctx, op, hsm, entry,
                    sentMeta, dead, lastStop, snap>>
 
@@ -698,89 +683,105 @@ Spec == Init /\ [][Next]_vars
 
 \* The enclave holds its ADM region: from creation until a destroyer
 \* unsets the entry (the two last destroy steps correspond to the atomic
-\* DestroyFree of ADM.tla).  E1 and A9 cover the released region.
+\* DestroyFree of ADM.tla).
 Released(e) == \E h \in Harts : ctx[h] = Sm(e) /\ OpK(h) = "d_reset"
 Exists(e) == state[e] # "INVALID" /\ ~Released(e)
 Validating(h, e) == ctx[h] = Sm(e) /\ op[h] \in {"run", "resume_validate"}
 Entering(h, e) == ctx[h] = Sm(e) /\ OpK(h) \in {"run", "resume_revoke", "resume_validate"}
+\* A destroyer has zeroed the contents and has not yet unset the entry
+\* (once it is unset, the region belongs to the host again).
+Zeroed(e) == \E h \in Harts : ctx[h] = Sm(e) /\ OpK(h) = "d_unset"
+KeepKinds == {"share_none", "share_ro", "invol", "exit"}
 
-A1_InitialProtection ==
+(* Intermediate properties (Section 7.3) *)
+
+L1_RunnerConsistent ==
+    \A e \in EIDs :
+        Cardinality({h \in Harts : ctx[h] = Enc(e) \/ Entering(h, e)}) <= 1
+
+L2_InitialProtection ==
     \A e \in EIDs : state[e] = "FRESH" => \A h \in Harts : Eff(e, h) = "NONE"
 
-A2_ExclusiveWhileRunning ==
+L3_NoAccessDuringValidation ==
+    \A e \in EIDs, h \in Harts :
+        (Validating(h, e) /\ share[e] = "RW") => \A h2 \in Harts : Eff(e, h2) = "NONE"
+
+L4_ExclusiveWhileRunning ==
     \A e \in EIDs, h \in Harts :
         ctx[h] = Enc(e) =>
             /\ Eff(e, h) = "RW"
             /\ \A h2 \in Harts \ {h} : Eff(e, h2) = "NONE"
 
-A3_OnlyExplicitGrant ==
+L5_OnlyExplicitGrant ==
     \A e \in EIDs, h \in Harts :
         (ctx[h] # Enc(e) /\ Exists(e)) => PermLeq(Eff(e, h), HostPerm(share[e]))
 
-A4_RevokedBeforeEnter ==
-    [][\A e \in EIDs, h \in Harts :
-          (ctx[h] # Enc(e) /\ ctx'[h] = Enc(e)) =>
-              \A h2 \in Harts : Eff(e, h2) = "NONE"]_vars
-
-A6_IsolatedWhenNotShared ==
-    \A e \in EIDs, h \in Harts :
-        (Exists(e) /\ HostPerm(share[e]) = "NONE" /\ Eff(e, h) # "NONE")
-            => ctx[h] = Enc(e)
-
-A8_InvoluntaryStopSafe ==
+L6_NoGrantWithoutShare ==
     \A e \in EIDs :
         (state[e] = "STOPPED" /\ lastStop[e] \in {"invol", "exit"}) =>
             /\ HostPerm(share[e]) = "NONE"
             /\ \A h \in Harts : Eff(e, h) = "NONE"
 
-A9_NoSecretAtRelease ==
-    [][\A e \in EIDs :
-          (state[e] = "DESTROYING" /\ state'[e] = "INVALID") => ~secret[e]]_vars
+L7_ZeroedBeforeRelease ==
+    \A e \in EIDs : (Zeroed(e) /\ HostPerm(share[e]) # "RW") => mem[e] = Zero
 
-E1_NoUnintendedDisclosure ==
+L8_PendingValidation ==
+    \A e \in EIDs :
+        (/\ state[e] \in {"FRESH", "STOPPED"} \/ \E h \in Harts : Entering(h, e)
+         /\ lastStop[e] \notin KeepKinds) => share[e] = "RW"
+
+L9_FreshMetadata ==
     \A e \in EIDs, h \in Harts :
-        (secret[e] /\ Adversarial(h, e)) => Eff(e, h) = "NONE"
+        (Validating(h, e) /\ share[e] = "RW") => Used(slots[e]) = sentMeta[e]
 
-B1_ValidatedBeforeRun ==
-    \A e \in EIDs, h \in Harts : ctx[h] = Enc(e) => ~dirty[e]
+L10_ContentsPreserved ==
+    \A e \in EIDs :
+        (/\ state[e] \in {"STOPPED", "RUNNING"}
+         /\ lastStop[e] \in KeepKinds
+         /\ \A h \in Harts : ctx[h] # Enc(e)) => mem[e] = snap[e]
 
-B2_NoAccessDuringValidation ==
+(* Final properties (Section 7.4) *)
+
+E1_Confidentiality ==
     \A e \in EIDs, h \in Harts :
-        (Validating(h, e) /\ share[e] = "RW") => \A h2 \in Harts : Eff(e, h2) = "NONE"
+        /\ (ctx[h] # Enc(e) /\ Exists(e)) => PermLeq(Eff(e, h), HostPerm(share[e]))
+        /\ ctx[h] = Enc(e) => \A h2 \in Harts \ {h} : Eff(e, h2) = "NONE"
+        /\ (state[e] = "STOPPED" /\ lastStop[e] \in {"invol", "exit"}) =>
+               (HostPerm(share[e]) = "NONE" /\ Eff(e, h) = "NONE")
+        /\ (Zeroed(e) /\ HostPerm(share[e]) # "RW") => mem[e] = Zero
+
+E1_RevokedBeforeEnter ==
+    [][\A e \in EIDs, h \in Harts :
+          (ctx[h] # Enc(e) /\ ctx'[h] = Enc(e)) =>
+              \A h2 \in Harts : Eff(e, h2) = "NONE"]_vars
+
+E2_Integrity ==
+    [][\A e \in EIDs, h \in Harts :
+          (ctx[h] # Enc(e) /\ ctx'[h] = Enc(e)) =>
+              /\ mem'[e] = mem[e]
+              /\ \/ lastStop[e] \in KeepKinds /\ mem[e] = snap[e]
+                 \/ mem[e] \in sentMeta[e]]_vars
+
+(* Other properties (Section 7.5) *)
+
+X2_IsolatedWhenNotShared ==
+    \A e \in EIDs, h \in Harts :
+        (Exists(e) /\ HostPerm(share[e]) = "NONE" /\ Eff(e, h) # "NONE")
+            => ctx[h] = Enc(e)
 
 \* Design form: an enclave that failed validation is destroyed.
-B3_FailClosed ==
+X3_FailClosed ==
     \A e \in EIDs :
         dead[e] =>
             /\ state[e] \in {"DESTROYING", "INVALID"}
             /\ \A h \in Harts : ctx[h] # Enc(e)
 
 \* Weaker form: it never executes again.
-B3_NeverRunsAgain ==
+X3_NeverRunsAgain ==
     \A e \in EIDs : dead[e] => \A h \in Harts : ctx[h] # Enc(e)
 
-B4_FreshMetadata ==
-    \A e \in EIDs, h \in Harts :
-        (Validating(h, e) /\ share[e] = "RW") => Used(slots[e]) = sentMeta[e]
-
-B5_EnterOnlyViaValidation ==
-    [][\A e \in EIDs, h \in Harts :
-          (ctx[h] # Enc(e) /\ ctx'[h] = Enc(e)) =>
-              /\ Validating(h, e)
-              /\ share[e] = "RW" => mem[e] \in sentMeta[e]]_vars
-
-E2_ContentsPreserved ==
-    \A e \in EIDs :
-        (/\ state[e] \in {"STOPPED", "RUNNING"}
-         /\ lastStop[e] \in {"share_none", "share_ro", "invol", "exit"}
-         /\ \A h \in Harts : ctx[h] # Enc(e)) => mem[e] = snap[e]
-
-D2d_SingleRunner ==
-    \A e \in EIDs :
-        Cardinality({h \in Harts : ctx[h] = Enc(e) \/ Entering(h, e)}) <= 1
-
-\* D3: at most one hart destroys a given enclave.
-D3_SingleDestroyer ==
+\* At most one hart destroys a given enclave.
+X4_SingleDestroyer ==
     \A e \in EIDs :
         Cardinality({h \in Harts : ctx[h] = Sm(e) /\ OpK(h) \in {"d_zero", "d_unset", "d_reset"}}) <= 1
 

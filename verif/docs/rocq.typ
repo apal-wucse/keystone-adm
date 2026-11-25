@@ -1,7 +1,7 @@
-// Appendix A of MODEL.typ and MODEL.en.typ, and Section 2 of PROOF.typ and
-// PROOF.en.typ (with full: true): the definitions and theorems of
-// verif/rocq/ADM.v and ADMRegions.v as formulas.  The formulas are shared;
-// only the prose depends on the language.
+// Appendix A of MODEL.typ and MODEL.en.typ, and Section 2 of PROOF.typ,
+// PROOF.en.typ, SUMMARY.typ and SUMMARY.en.typ (with full: true): the
+// definitions and theorems of verif/rocq/ADM.v and ADMRegions.v as formulas.
+// The formulas are shared; only the prose depends on the language.
 
 // fields of a state
 #let st = math.op("state")
@@ -12,11 +12,8 @@
 #let cx = math.op("ctx")
 #let pm = math.op("pmp")
 #let mm = math.op("mem")
-#let sec = math.op("secret")
 #let ls = math.op("lastStop")
-#let dt = math.op("dirty")
 #let sm = math.op("sentMeta")
-#let dd = math.op("dead")
 #let sn = math.op("snap")
 #let epm = math.op("epm")
 #let adm = math.op("adm")
@@ -62,8 +59,62 @@
 #let sharero = l("share_ro")
 #let sharerw = l("share_rw")
 
-#let rocq-appendix(lang, prefix: "A", title: auto, full: false) = {
+#let rocq-appendix(lang, prefix: "A", title: auto, full: false, regions: true) = {
   let t(ja, en) = if lang == "ja" { ja } else { en }
+  let pend = $(st(e) in {FRESH, STOPPED} or (st(e) = RUNNING and ph(e) != IDLE))$
+  let inv-clauses = (
+    [L1a], [$cx(h) in {Enc(e), Sm(e)} ==> rn(e) = h$],
+    [L1b], [$rn(e) = h ==> st(e) = RUNNING and ((ph(e) = IDLE and cx(h) = Enc(e)) or (ph(e) in {REVOKING, VALIDATING} and cx(h) = Sm(e)))$],
+    [L2], [$st(e) = FRESH ==> pm(e, h) = NONE$],
+    [L3], [$ph(e) = VALIDATING ==> pm(e, h) = NONE$],
+    [L4], [$cx(h) = Enc(e) ==> pm(e, h) = RW and (h' != h ==> pm(e, h') = NONE)$],
+    [L5], [$cx(h) != Enc(e) and st(e) != INVALID ==> (pm(e, h) != NONE ==> sh(e) != NONE) and (pm(e, h) = RW ==> sh(e) = RW)$],
+    [L6], [$st(e) = STOPPED and ls(e) in {invol, exit} ==> sh(e) = NONE and pm(e, h) = NONE$],
+    [L7], [$ph(e) = ZEROED and sh(e) != RW ==> mm(e) = 0$],
+    [L8a], [$st(e) = FRESH ==> ls(e) = knone$],
+    [L8b], [$pend and ls(e) in {knone, sharerw} ==> sh(e) = RW$],
+    [L8c], [$st(e) in {STOPPED, RUNNING} and Keep(ls(e)) ==> sh(e) != RW$],
+    [L9], [$sh(e) = RW and st(e) != INVALID ==> mt(e) = sm(e)$],
+    [L10], [$(st(e) = STOPPED or (st(e) = RUNNING and ph(e) != IDLE)) and Keep(ls(e)) ==> mm(e) = sn(e)$],
+  )
+  let state-gloss = (
+    [L1], [`L1_RunnerConsistent`], t([エンクレーブを実行中または進入中の hart は、そのエンクレーブの実行 hart である], [a hart that runs or enters an enclave is the runner of that enclave]),
+    [L2], [`L2_InitialProtection`], t([作成直後は、どの hart も ADM にアクセスできない], [right after creation, no hart can access the ADM]),
+    [L3], [`L3_NoAccessDuringValidation`], t([検証中は、どの hart もアクセスできない], [during validation, no hart has access]),
+    [L4], [`L4_ExclusiveWhileRunning`], t([実行中は、実行している hart だけが読み書きでき、他の hart はアクセスできない], [while the enclave runs, only the hart that runs it can read and write; no other hart has access]),
+    [L5], [`L5_OnlyExplicitGrant`], t([エンクレーブの外の hart の権限は、共有状態が許す範囲を超えない], [a hart outside the enclave has no more permission than the sharing state grants]),
+    [L6], [`L6_NoGrantWithoutShare`], t([割り込みによる停止と exit の後は、共有されず、どの hart もアクセスできない], [after an involuntary stop or an exit, the ADM is not shared and no hart has access]),
+    [L7], [`L7_ZeroedBeforeRelease`], t([ゼロ化の後は、書き込み可能な共有中でなければ内容はゼロである], [after zeroing, the contents are zero unless the ADM is shared writable]),
+    [L8], [`L8_PendingValidation`], t([作成の後と、書き込みを許す停止の後は、エンクレーブに入るまで共有状態が RW のままである（検証待ち）], [after creation and after a stop that grants write access, the sharing state stays RW until the enclave is entered (validation is pending)]),
+    [L9], [`L9_FreshMetadata`], t([書き込み可能な共有の間、SM が持つメタデータは正当な出所から渡されたものである], [during a writable share, the metadata held by the SM is the one from a legitimate source]),
+    [L10], [`L10_ContentsPreserved`], t([書き込みを許していなければ、停止中と再開の処理中の内容は停止時のままである], [unless write access was granted, the contents while stopped and while being resumed are those at the stop]),
+    [E1], [`E1_Confidentiality`], t([所有者以外の hart が権限を持つのは、エンクレーブが共有した範囲に限る], [a hart other than the owner has a permission only within what the enclave shared]),
+  )
+  let state-thms = (
+    [L1], [$cx(h) in {Enc(e), Sm(e)} ==> st(e) = RUNNING and rn(e) = h$],
+    [L2], [$st(e) = FRESH ==> pm(e, h) = NONE$],
+    [L3], [$ph(e) = VALIDATING ==> pm(e, h) = NONE$],
+    [L4], [$cx(h) = Enc(e) ==> pm(e, h) = RW and forall h' != h. thick pm(e, h') = NONE$],
+    [L5], [$cx(h) != Enc(e) and st(e) != INVALID ==> pm(e, h) <= hp(sh(e))$],
+    [L6], [$st(e) = STOPPED and ls(e) in {invol, exit} ==> sh(e) = NONE and pm(e, h) = NONE$],
+    [L7], [$ph(e) = ZEROED and sh(e) != RW ==> mm(e) = 0$],
+    [L8], [$pend and not Keep(ls(e)) ==> sh(e) = RW$],
+    [L9], [$sh(e) = RW and st(e) != INVALID ==> mt(e) = sm(e)$],
+    [L10], [$(st(e) = STOPPED or (st(e) = RUNNING and ph(e) != IDLE)) and Keep(ls(e)) ==> mm(e) = sn(e)$],
+    [E1], [$(cx(h) != Enc(e) and st(e) != INVALID ==> pm(e, h) <= hp(sh(e)))$ \
+      $and (cx(h) = Enc(e) ==> forall h' != h. thick pm(e, h') = NONE)$ \
+      $and (st(e) = STOPPED and ls(e) in {invol, exit} ==> sh(e) = NONE and pm(e, h) = NONE)$ \
+      $and (ph(e) = ZEROED and sh(e) != RW ==> mm(e) = 0)$],
+  )
+  let step-gloss = (
+    [E1], [`E1_RevokedBeforeEnter`], t([エンクレーブに入る時点で、どの hart も権限を持たない], [when the enclave is entered, no hart holds a permission]),
+    [E2], [`E2_Integrity`], t([エンクレーブに入る時点の内容は、自分が残した内容か、SM が検証した内容である], [the contents when the enclave is entered are what it left or what the SM validated]),
+  )
+  let step-thms = (
+    [E1], [$cx_sigma (h) != Enc(e) and cx_(sigma') (h) = Enc(e) ==> forall h'. thick pm_sigma (e, h') = NONE$],
+    [E2], [$cx_sigma (h) != Enc(e) and cx_(sigma') (h) = Enc(e) ==> mm_(sigma') (e) = mm_sigma (e)$ \
+      $quad and ((Keep(ls_sigma (e)) and mm_sigma (e) = sn_sigma (e)) or WFo(mm_sigma (e), sm_sigma (e)))$],
+  )
   let gloss(..rows) = table(
     columns: (2fr, 6fr, 14fr),
     table.header([*ID*], [*Rocq*], [*#t("意味", "Meaning")*]),
@@ -86,8 +137,8 @@
     = #(if title == auto { t("付録 A. Rocq で証明した定理", "Appendix A. Theorems proved in Rocq") } else { title })
 
     #t(
-      [`verif/rocq/ADM.v` と `ADMRegions.v` の定義と定理を数式で書いたもの。名前は Rocq のものと同じである。],
-      [The definitions and theorems of `verif/rocq/ADM.v` and `ADMRegions.v` as formulas. The names are those of the Rocq text.],
+      [`verif/rocq/ADM.v`#(if regions [ と `ADMRegions.v`]) の定義と定理を数式で書いたもの。名前は Rocq のものと同じである。],
+      [The definitions and theorems of `verif/rocq/ADM.v`#(if regions [ and `ADMRegions.v`]) as formulas. The names are those of the Rocq text.],
     )
 
     == #(prefix + t(".1 状態", ".1 States"))
@@ -108,7 +159,6 @@
       cx &: H -> {Host} union {Enc(e), Sm(e) | e in E} \
       pm &: E times H -> {NONE, Rd, RW} \
       mm, sn &: E -> D \
-      sec, dt, dd &: E -> {tt, ff} \
       ls &: E -> {knone, sharenone, sharero, sharerw, invol, exit}
     $
 
@@ -129,11 +179,8 @@
         [$cx(h)$], [#t([hart $h$ の文脈：ホスト、エンクレーブ $e$ の実行（$Enc(e)$）、$e$ に入るための SM の処理（$Sm(e)$）], [the context of hart $h$: the host, executing enclave $e$ ($Enc(e)$), or the SM entering $e$ ($Sm(e)$)])],
         [$pm(e, h)$], [#t([hart $h$ が S/U モードで $e$ の ADM に持つ権限（PMP の設定）], [the permission of hart $h$ in S/U mode on the ADM of $e$ (the PMP setting)])],
         [$mm(e)$], [#t([$e$ の ADM の内容], [the contents of the ADM of $e$])],
-        [$sec(e)$ \*], [#t([内容が、$e$ が開示していない秘密である], [the contents are a secret that $e$ has not disclosed])],
         [$ls(e)$ \*], [#t([直近の停止の種類（共有つきの停止、割り込みによる停止、exit）], [how $e$ stopped most recently (stop with a share, involuntary stop, exit)])],
-        [$dt(e)$ \*], [#t([$e$ 以外が書けた可能性があり、まだ検証されていない], [someone other than $e$ could have written, and it is not validated yet])],
         [$sm(e)$ \*], [#t([正当な出所（作成時、または $e$ 自身の停止）から渡されたメタデータ], [the metadata from a legitimate source (creation, or a stop by $e$ itself)])],
-        [$dd(e)$ \*], [#t([検証に失敗した], [validation failed])],
         [$sn(e)$ \*], [#t([直近の停止時の内容], [the contents at the most recent stop])],
       )
     ]
@@ -158,7 +205,7 @@
     $
       st(e) = INVALID, quad sh(e) = NONE, quad mt(e) = sm(e) = rn(e) = bot, quad ph(e) = IDLE, \
       cx(h) = Host, quad pm(e, h) = NONE, quad mm(e) = sn(e) = 0, \
-      sec(e) = dt(e) = dd(e) = ff, quad ls(e) = knone
+      ls(e) = knone
     $
 
     == #(prefix + t(".2 遷移関係", ".2 Transition relation"))
@@ -171,7 +218,7 @@
     #rules(
       [Create],
       [$cx(h) = Host$, $st(e) = INVALID$],
-      [$st'(e) = FRESH$, $sh'(e) = RW$, $mt'(e) = sm'(e) = m_0$, $forall h'. thick pm'(e, h') = NONE$, $mm'(e) = d$, $sec'(e) = ff$, $dt'(e) = tt$, $dd'(e) = ff$, $ls'(e) = knone$],
+      [$st'(e) = FRESH$, $sh'(e) = RW$, $mt'(e) = sm'(e) = m_0$, $forall h'. thick pm'(e, h') = NONE$, $mm'(e) = d$, $ls'(e) = knone$],
       [RunBegin],
       [$cx(h) = Host$, $st(e) = FRESH$],
       [$st'(e) = RUNNING$, $ph'(e) = VALIDATING$, $rn'(e) = h$, $cx'(h) = Sm(e)$],
@@ -186,16 +233,16 @@
       [$ph'(e) = VALIDATING$],
       [ValidatePass],
       [$ph(e) = VALIDATING$, $rn(e) = h$, $sh(e) != RW or WFo(mm(e), mt(e))$],
-      [$sh'(e) = NONE$, $mt'(e) = bot$, $ph'(e) = IDLE$, $cx'(h) = Enc(e)$, $pm'(e, h) = RW$; $dt'(e) = ff$ #t("（", "(if ")$sh(e) = RW$#t(" のとき）", ")")],
+      [$sh'(e) = NONE$, $mt'(e) = bot$, $ph'(e) = IDLE$, $cx'(h) = Enc(e)$, $pm'(e, h) = RW$],
       [ValidateFail],
       [$ph(e) = VALIDATING$, $rn(e) = h$, $sh(e) = RW$, $not WFo(mm(e), mt(e))$],
-      [$st'(e) = DESTROYING$, $ph'(e) = IDLE$, $rn'(e) = bot$, $cx'(h) = Host$, $dd'(e) = tt$],
+      [$st'(e) = DESTROYING$, $ph'(e) = IDLE$, $rn'(e) = bot$, $cx'(h) = Host$],
       [Stop$(s, m, k)$],
       [$cx(h) = Enc(e)$, $st(e) = RUNNING$],
       [$st'(e) = STOPPED$, $sh'(e) = s$, $mt'(e) = m$, $rn'(e) = bot$, $cx'(h) = Host$, $ls'(e) = k$, $sn'(e) = mm(e)$; \
         $s = NONE$: $pm'(e, h) = NONE$; \
-        $s != NONE$: $forall h'. thick pm'(e, h') = hp(s)$, $sec'(e) = ff$; \
-        $s = RW$: $dt'(e) = tt$, $sm'(e) = m$],
+        $s != NONE$: $forall h'. thick pm'(e, h') = hp(s)$; \
+        $s = RW$: $sm'(e) = m$],
       [StopShare],
       [Stop$(s, m, k)$ #t("で", "with") $s = RW <=> m != bot$, $k = sharenone, sharero, sharerw$ #t("（", "(for ")$s = NONE, RONLY, RW$#t("）", ")")],
       [],
@@ -207,16 +254,16 @@
       [$st'(e) = DESTROYING$],
       [DestroyZero],
       [$st(e) = DESTROYING$, $ph(e) = IDLE$],
-      [$mm'(e) = 0$, $sec'(e) = ff$, $ph'(e) = ZEROED$],
+      [$mm'(e) = 0$, $ph'(e) = ZEROED$],
       [DestroyFree],
       [$st(e) = DESTROYING$, $ph(e) = ZEROED$],
-      [$st'(e) = INVALID$, $sh'(e) = NONE$, $mt'(e) = sm'(e) = bot$, $ph'(e) = IDLE$, $forall h'. thick pm'(e, h') = NONE$, $ls'(e) = knone$, $dt'(e) = ff$],
+      [$st'(e) = INVALID$, $sh'(e) = NONE$, $mt'(e) = sm'(e) = bot$, $ph'(e) = IDLE$, $forall h'. thick pm'(e, h') = NONE$, $ls'(e) = knone$],
       [EncWrite],
       [$cx(h) = Enc(e)$, $pm(e, h) = RW$],
-      [$mm'(e) = d$, $sec'(e) = tt$],
+      [$mm'(e) = d$],
       [AdvWrite],
       [$Adv(h, e)$, $st(e) != INVALID$, $pm(e, h) = RW$],
-      [$mm'(e) = d$, $sec'(e) = ff$, $dt'(e) = tt$],
+      [$mm'(e) = d$],
     )
 
 
@@ -235,30 +282,19 @@
     == #(prefix + t(".3 帰納的不変条件", ".3 Inductive invariant"))
 
     #t(
-      [$Inv(sigma)$ は、すべての $e in E$ と $h, h' in H$ について次の19条件が成り立つことである。],
-      [$Inv(sigma)$ holds when the following 19 conditions hold for every $e in E$ and $h, h' in H$.],
+      [$Inv(sigma)$ は、すべての $e in E$ と $h, h' in H$ について次の13条件が成り立つことである。],
+      [$Inv(sigma)$ holds when the following 13 conditions hold for every $e in E$ and $h, h' in H$.],
     )
 
-    #thms(
-      [S1], [$cx(h) in {Enc(e), Sm(e)} ==> rn(e) = h$],
-      [S2], [$rn(e) = h ==> st(e) = RUNNING and ((ph(e) = IDLE and cx(h) = Enc(e)) or (ph(e) in {REVOKING, VALIDATING} and cx(h) = Sm(e)))$],
-      [S3], [$st(e) = RUNNING ==> rn(e) != bot$],
-      [S4], [$st(e) != RUNNING ==> ph(e) = IDLE or (ph(e) = ZEROED and st(e) = DESTROYING)$],
-      [S5], [$cx(h) = Enc(e) ==> sh(e) = NONE and mt(e) = bot$],
-      [A2], [$cx(h) = Enc(e) ==> pm(e, h) = RW and (h' != h ==> pm(e, h') = NONE)$],
-      [B2], [$ph(e) = VALIDATING ==> pm(e, h) = NONE$],
-      [A3], [$cx(h) != Enc(e) and st(e) != INVALID ==> (pm(e, h) != NONE ==> sh(e) != NONE) and (pm(e, h) = RW ==> sh(e) = RW)$],
-      [D2c], [$st(e) = INVALID ==> sh(e) = NONE and mt(e) = bot and pm(e, h) = NONE$],
-      [A1], [$st(e) = FRESH ==> pm(e, h) = NONE$],
-      [A8], [$st(e) = STOPPED and ls(e) in {invol, exit} ==> sh(e) = NONE and pm(e, h) = NONE$],
-      [E1], [$sec(e) and cx(h) != Enc(e) ==> pm(e, h) = NONE$],
-      [Z], [$ph(e) = ZEROED ==> not sec(e)$],
-      [Dirty], [$dt(e) ==> sh(e) = RW$],
-      [B5], [$st(e) = FRESH ==> sh(e) = RW and dt(e) and ls(e) = knone$],
-      [D2b], [$sh(e) = RW and st(e) != INVALID ==> mt(e) = sm(e)$],
-      [B3], [$dd(e) ==> st(e) in {DESTROYING, INVALID}$],
-      [L], [$st(e) in {STOPPED, RUNNING} and Keep(ls(e)) ==> sh(e) != RW$],
-      [E2], [$(st(e) = STOPPED or (st(e) = RUNNING and ph(e) != IDLE)) and Keep(ls(e)) ==> mm(e) = sn(e)$],
+    #table(
+      columns: (2fr, 15fr),
+      table.header([*#t("条件", "Clause")*], [*#t("内容", "Statement")*]),
+      ..inv-clauses,
+    )
+
+    #t(
+      [条件の名前（Rocq では `i_l1a` など）は、対応する性質の ID に合わせてある。L1a と L1b は L1 を、L8a〜L8c は L8 を構成する。],
+      [The names of the clauses (`i_l1a` and so on in the Rocq text) follow the IDs of the properties: L1a and L1b make up L1, and L8a–L8c make up L8.],
     )
 
     #t([*定理*（`inv_init`, `inv_step`, `inv_reachable`）], [*Theorem* (`inv_init`, `inv_step`, `inv_reachable`)])
@@ -271,61 +307,21 @@
 
 
     #if full {
-      gloss(
-        [A1], [`A1_InitialProtection`], t([作成直後は、どの hart も ADM にアクセスできない], [right after creation, no hart can access the ADM]),
-        [A2], [`A2_ExclusiveWhileRunning`], t([実行中は、実行している hart だけが読み書きでき、他の hart はアクセスできない], [while the enclave runs, only the hart that runs it can read and write; no other hart has access]),
-        [A3], [`A3_OnlyExplicitGrant`], t([エンクレーブの外の hart の権限は、共有状態が許す範囲を超えない], [a hart outside the enclave has no more permission than the sharing state grants]),
-        [A6], [`A6_IsolatedWhenNotShared`], t([共有していないとき、権限を持つのはそのエンクレーブを実行中の hart だけである], [when the ADM is not shared, only the hart that runs the enclave has a permission]),
-        [A8], [`A8_InvoluntaryStopSafe`], t([割り込みによる停止と exit の後は、共有されず、どの hart もアクセスできない], [after an involuntary stop or an exit, the ADM is not shared and no hart has access]),
-        [E1], [`E1_NoUnintendedDisclosure`], t([秘密の内容には、敵対的な hart がアクセスできない], [no adversarial hart can access secret contents]),
-        [B1], [`B1_ValidatedBeforeRun`], t([実行中のエンクレーブの ADM は、検証されていない書き込みを含まない], [the ADM of a running enclave holds no write that was not validated]),
-        [B2, B8], [`B2_NoAccessDuringValidation`], t([検証中は、どの hart もアクセスできない], [during validation, no hart has access]),
-        [B3], [`B3_FailClosed`], t([検証に失敗したエンクレーブは破棄に向かい、実行されない], [an enclave that failed validation is being destroyed and does not run]),
-        [B4], [`B4_FreshMetadata`], t([検証に使うメタデータは、正当な出所から渡されたものである], [the metadata used for validation comes from a legitimate source]),
-        [B5], [`B5_FreshNeedsValidation`], t([作成直後の ADM は、書き込み可能な共有の後と同じく検証を要する], [a freshly created ADM needs validation, as after a writable share]),
-        [E2], [`E2_ContentsPreserved`], t([書き込みを許していなければ、再開時の内容は停止時のままである], [unless the enclave granted write access, the contents on resumption are those it left]),
-        [D2a], [`D2a_RunningConsistent`], t([実行中のエンクレーブの状態は整合している], [the state of a running enclave is consistent]),
-        [D2b], [`D2b_MetaMatchesSent`], t([書き込み可能な共有の間、SM が持つメタデータは渡されたものと一致する], [during a writable share, the metadata held by the SM is the one supplied]),
-        [D2c], [`D2c_InvalidConsistent`], t([存在しないエンクレーブには、共有状態もメタデータも権限もない], [an enclave that does not exist has no sharing state, metadata or permission]),
-        [D2d], [`D2d_SingleRunner`], t([同じエンクレーブを実行中または進入中の hart は高々1つである], [at most one hart executes or enters a given enclave]),
-      )
+      gloss(..state-gloss)
     }
 
     #t(
-      [すべての $sigma in Reach$、$e in E$、$h, h_1, h_2 in H$ について次が成り立つ。],
-      [For every $sigma in Reach$, $e in E$ and $h, h_1, h_2 in H$:],
+      [すべての $sigma in Reach$、$e in E$、$h in H$ について次が成り立つ。],
+      [For every $sigma in Reach$, $e in E$ and $h in H$:],
     )
 
-    #thms(
-      [A1], [$st(e) = FRESH ==> pm(e, h) = NONE$],
-      [A2], [$cx(h) = Enc(e) ==> pm(e, h) = RW and forall h' != h. thick pm(e, h') = NONE$],
-      [A3], [$cx(h) != Enc(e) and st(e) != INVALID ==> pm(e, h) <= hp(sh(e))$],
-      [A6], [$sh(e) = NONE and pm(e, h) != NONE ==> cx(h) = Enc(e)$],
-      [A8], [$st(e) = STOPPED and ls(e) in {invol, exit} ==> sh(e) = NONE and pm(e, h) = NONE$],
-      [E1], [$sec(e) and Adv(h, e) ==> pm(e, h) = NONE$],
-      [B1], [$cx(h) = Enc(e) ==> not dt(e)$],
-      [B2, B8], [$ph(e) = VALIDATING ==> pm(e, h) = NONE$],
-      [B3], [$dd(e) ==> st(e) in {DESTROYING, INVALID} and forall h'. thick cx(h') != Enc(e)$],
-      [B4], [$ph(e) = VALIDATING and sh(e) = RW ==> mt(e) = sm(e)$],
-      [B5], [$st(e) = FRESH ==> sh(e) = RW and dt(e)$],
-      [E2], [$st(e) in {STOPPED, RUNNING} and Keep(ls(e)) and (forall h'. thick cx(h') != Enc(e)) ==> mm(e) = sn(e)$],
-      [D2a], [$cx(h) = Enc(e) ==> st(e) = RUNNING and ph(e) = IDLE and rn(e) = h and sh(e) = NONE and mt(e) = bot$],
-      [D2b], [$sh(e) = RW and st(e) != INVALID ==> mt(e) = sm(e)$],
-      [D2c], [$st(e) = INVALID ==> sh(e) = NONE and mt(e) = bot and pm(e, h) = NONE$],
-      [D2d], [$cx(h_1) in {Enc(e), Sm(e)} and cx(h_2) in {Enc(e), Sm(e)} ==> h_1 = h_2$],
-    )
+    #thms(..state-thms)
 
     == #(prefix + t(".5 遷移の性質", ".5 Step properties"))
 
 
     #if full {
-      gloss(
-        [A4], [`A4_RevokedBeforeEnter`], t([エンクレーブに入る時点で、どの hart も権限を持たない], [when the enclave is entered, no hart holds a permission]),
-        [A7], [`A7_ShareStateIntegrity`], t([共有状態とメタデータを変えるのは、作成、所有者による停止、SM の検証、破棄だけである], [the sharing state and the metadata change only by creation, a stop by the owner, the validation of the SM, or destruction]),
-        [A9], [`A9_NoSecretAtRelease`], t([領域を解放するとき、秘密の内容は残っていない], [when the region is released, it holds no secret]),
-        [B5], [`B5_EnterOnlyViaValidation`], t([エンクレーブに入るのは検証の後だけで、書き込み可能な共有の後は内容が整形式である], [the enclave is entered only after validation, and after a writable share only with well-formed contents]),
-        [D1], [`D1_CallerRestriction`], t([エンクレーブを停止するのはそれ自身だけ、開始するのはホストだけである], [an enclave is stopped only by itself and started only by the host]),
-      )
+      gloss(..step-gloss)
     }
 
     #t(
@@ -333,20 +329,10 @@
       [For every $sigma in Reach$, $sigma -> sigma'$, $e in E$ and $h in H$:],
     )
 
-    #thms(
-      [A4], [$cx_sigma (h) != Enc(e) and cx_(sigma') (h) = Enc(e) ==> forall h'. thick pm_sigma (e, h') = NONE$],
-      [A7], [$sh_(sigma') (e) != sh_sigma (e) or mt_(sigma') (e) != mt_sigma (e) ==>$ \
-        $quad (st_sigma (e) = INVALID and st_(sigma') (e) = FRESH)$ \
-        $quad or (exists h'. thick cx_sigma (h') = Enc(e) and cx_(sigma') (h') = Host)$ \
-        $quad or (ph_sigma (e) = VALIDATING and exists h'. thick cx_sigma (h') = Sm(e) and cx_(sigma') (h') = Enc(e))$ \
-        $quad or (st_sigma (e) = DESTROYING and st_(sigma') (e) = INVALID)$],
-      [A9], [$st_sigma (e) = DESTROYING and st_(sigma') (e) = INVALID ==> not sec_sigma (e)$],
-      [B5], [$cx_sigma (h) != Enc(e) and cx_(sigma') (h) = Enc(e) ==> ph_sigma (e) = VALIDATING and (sh_sigma (e) = RW ==> WFo(mm_sigma (e), sm_sigma (e)))$],
-      [D1], [$(st_sigma (e) = RUNNING and st_(sigma') (e) = STOPPED ==> exists h'. thick cx_sigma (h') = Enc(e) and cx_(sigma') (h') = Host)$ \
-        $and (st_sigma (e) in {FRESH, STOPPED} and st_(sigma') (e) = RUNNING ==> exists h'. thick cx_sigma (h') = Host and cx_(sigma') (h') = Sm(e))$],
-    )
+    #thms(..step-thms)
 
-    == #(prefix + t(".6 領域の配置（C）", ".6 Region placement (C)"))
+    #if regions [
+    == #(prefix + t(".6 領域の配置（K1、K2）", ".6 Region placement (K1, K2)"))
 
     #t(
       [$A$（アドレス）は任意の型、$SMR subset.eq A$ は SM の領域である。配置 $rho$ は $epm, adm : E -> cal(P)(A)$ の組で、$Prot(e) = epm(e) union adm(e)$ と書く。$(sigma, rho) toR (sigma', rho')$ は次のどれかである。],
@@ -373,11 +359,11 @@
 
     #if full {
       gloss(
-        [C1], [`C1_RegionsDisjoint_holds`], t([各エンクレーブの EPM と ADM は、互いにも、SM とも、他のエンクレーブの領域とも交わらない], [the EPM and the ADM of an enclave meet neither each other, the SM, nor a region of another enclave]),
-        [—], [`C_RegionsFollowLifecycle_holds`], t([領域があるのは、エンクレーブが存在する間だけである], [the regions exist exactly while the enclave exists]),
-        [C2], [`C2_SMNotShadowed`], t([SM の領域は、エンクレーブ用のどのエントリにもマッチしない], [the region of the SM is matched by no enclave entry]),
-        [—], [`C_EPMIsolated`], t([EPM のページにマッチするのは、そのエンクレーブの EPM のエントリだけである], [a page of an EPM is matched only by the EPM entry of its enclave]),
-        [—], [`C_ADMPermFaithful`], t([ADM のページに適用される権限は、エントリの優先順位によらず $pm(e, h)$ である], [the permission that applies to a page of an ADM is $pm(e, h)$, whatever the priority of the entries]),
+        [K1], [`K1_RegionsDisjoint_holds`], t([各エンクレーブの EPM と ADM は、互いにも、SM とも、他のエンクレーブの領域とも交わらない], [the EPM and the ADM of an enclave meet neither each other, the SM, nor a region of another enclave]),
+        [—], [`K_RegionsFollowLifecycle_holds`], t([領域があるのは、エンクレーブが存在する間だけである], [the regions exist exactly while the enclave exists]),
+        [K2], [`K2_SMNotShadowed`], t([SM の領域は、エンクレーブ用のどのエントリにもマッチしない], [the region of the SM is matched by no enclave entry]),
+        [—], [`K_EPMIsolated`], t([EPM のページにマッチするのは、そのエンクレーブの EPM のエントリだけである], [a page of an EPM is matched only by the EPM entry of its enclave]),
+        [—], [`K_ADMPermFaithful`], t([ADM のページに適用される権限は、エントリの優先順位によらず $pm(e, h)$ である], [the permission that applies to a page of an ADM is $pm(e, h)$, whatever the priority of the entries]),
       )
     }
 
@@ -388,12 +374,13 @@
 
     #thms(
       [—], [$sigma in Reach$ #t([（したがって #(prefix + ".3")〜#(prefix + ".5") がすべて成り立つ）], [(so everything of #(prefix + ".3")–#(prefix + ".5") holds)])],
-      [C1], [$epm(e) inter adm(e) = emptyset and Prot(e) inter SMR = emptyset and (e_1 != e_2 ==> Prot(e_1) inter Prot(e_2) = emptyset)$],
+      [K1], [$epm(e) inter adm(e) = emptyset and Prot(e) inter SMR = emptyset and (e_1 != e_2 ==> Prot(e_1) inter Prot(e_2) = emptyset)$],
       [—], [$st(e) = INVALID <==> epm(e) = emptyset and adm(e) = emptyset$],
-      [C2], [$a in SMR ==> MP(h, a) = emptyset$],
+      [K2], [$a in SMR ==> MP(h, a) = emptyset$],
       [—], [$a in epm(e) ==> MP(h, a) = {EP(h, e)}$],
       [—], [$a in adm(e) ==> MP(h, a) = {pm(e, h)}$],
     )
+    ]
 
     #t(
       [どの定理も公理に依存しない（`Print Assumptions` が "Closed under the global context" を返す）。],

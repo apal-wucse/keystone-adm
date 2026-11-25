@@ -11,10 +11,14 @@ step is recorded as an inference of natural deduction.
   prooftree.py rocq rocq/ADM.v rocq/ADMRegions.v DIR
       DIR/FigADM.v and DIR/FigRegions.v: one lemma for each figure, proved
       with one tactic step for each inference of the figure
+
+  prooftree.py deps > docs/proof-deps.typ
+      the invariant clauses each clause and theorem uses
 """
 import re
 import sys
 from itertools import combinations, product
+
 
 
 # --- terms and formulas -------------------------------------------------------
@@ -459,7 +463,7 @@ def solve(ctx, goal):
 
 # --- the model of ADM.v ---------------------------------------------------------
 
-FIELDS = ['st', 'sh', 'mt', 'ph', 'rn', 'cx', 'pm', 'mm', 'sec', 'ls', 'dt', 'sm', 'dd', 'sn', 'epm', 'adm']
+FIELDS = ['st', 'sh', 'mt', 'ph', 'rn', 'cx', 'pm', 'mm', 'ls', 'sm', 'sn', 'epm', 'adm']
 
 
 class St:
@@ -489,56 +493,47 @@ def Prot(s, x, a): return Or(In(a, s.epm(x)), In(a, s.adm(x)))
 def Empty(r): return All(AV, 'A', Not(In(AV, r)))
 
 
+# The clauses of Inv, named after the intermediate properties L1-L10:
 # name, sorts of the variables, antecedents and consequent
+def _pend(s, x):
+    return Or(eq(s.st(x), FRESH), eq(s.st(x), STOPPED), And(eq(s.st(x), RUNNING), neq(s.ph(x), IDLE)))
+
+
 CLAUSES = [
-    ('S1', 'EH', lambda s, x, y: ([Or(eq(s.cx(y), Enc(x)), eq(s.cx(y), Sm(x)))], eq(s.rn(x), Some(y)))),
-    ('S2', 'EH', lambda s, x, y: ([eq(s.rn(x), Some(y))], And(
+    ('L1a', 'EH', lambda s, x, y: ([Or(eq(s.cx(y), Enc(x)), eq(s.cx(y), Sm(x)))], eq(s.rn(x), Some(y)))),
+    ('L1b', 'EH', lambda s, x, y: ([eq(s.rn(x), Some(y))], And(
         eq(s.st(x), RUNNING),
         Or(And(eq(s.ph(x), IDLE), eq(s.cx(y), Enc(x))),
            And(Or(eq(s.ph(x), REVOKING), eq(s.ph(x), VALIDATING)), eq(s.cx(y), Sm(x))))))),
-    ('S3', 'E', lambda s, x: ([eq(s.st(x), RUNNING)], neq(s.rn(x), botH))),
-    ('S4', 'E', lambda s, x: ([neq(s.st(x), RUNNING)], Or(
-        eq(s.ph(x), IDLE), And(eq(s.ph(x), ZEROED), eq(s.st(x), DESTROYING))))),
-    ('S5', 'EH', lambda s, x, y: ([eq(s.cx(y), Enc(x))], And(eq(s.sh(x), sNONE), eq(s.mt(x), botM)))),
-    ('A2', 'EHH', lambda s, x, y, z: ([eq(s.cx(y), Enc(x))], And(
+    ('L2', 'EH', lambda s, x, y: ([eq(s.st(x), FRESH)], eq(s.pm(x, y), pNONE))),
+    ('L3', 'EH', lambda s, x, y: ([eq(s.ph(x), VALIDATING)], eq(s.pm(x, y), pNONE))),
+    ('L4', 'EHH', lambda s, x, y, z: ([eq(s.cx(y), Enc(x))], And(
         eq(s.pm(x, y), pRW), Imp(neq(z, y), eq(s.pm(x, z), pNONE))))),
-    ('B2', 'EH', lambda s, x, y: ([eq(s.ph(x), VALIDATING)], eq(s.pm(x, y), pNONE))),
-    ('A3', 'EH', lambda s, x, y: ([neq(s.cx(y), Enc(x)), neq(s.st(x), INVALID)], And(
+    ('L5', 'EH', lambda s, x, y: ([neq(s.cx(y), Enc(x)), neq(s.st(x), INVALID)], And(
         Imp(neq(s.pm(x, y), pNONE), neq(s.sh(x), sNONE)),
         Imp(eq(s.pm(x, y), pRW), eq(s.sh(x), sRW))))),
-    ('D2c', 'EH', lambda s, x, y: ([eq(s.st(x), INVALID)], And(
-        eq(s.sh(x), sNONE), eq(s.mt(x), botM), eq(s.pm(x, y), pNONE)))),
-    ('A1', 'EH', lambda s, x, y: ([eq(s.st(x), FRESH)], eq(s.pm(x, y), pNONE))),
-    ('A8', 'EH', lambda s, x, y: ([eq(s.st(x), STOPPED), Or(eq(s.ls(x), invol), eq(s.ls(x), exit))], And(
+    ('L6', 'EH', lambda s, x, y: ([eq(s.st(x), STOPPED), Or(eq(s.ls(x), invol), eq(s.ls(x), exit))], And(
         eq(s.sh(x), sNONE), eq(s.pm(x, y), pNONE)))),
-    ('E1', 'EH', lambda s, x, y: ([eq(s.sec(x), tt), neq(s.cx(y), Enc(x))], eq(s.pm(x, y), pNONE))),
-    ('Z', 'E', lambda s, x: ([eq(s.ph(x), ZEROED)], eq(s.sec(x), ff))),
-    ('Dirty', 'E', lambda s, x: ([eq(s.dt(x), tt)], eq(s.sh(x), sRW))),
-    ('B5', 'E', lambda s, x: ([eq(s.st(x), FRESH)], And(
-        eq(s.sh(x), sRW), eq(s.dt(x), tt), eq(s.ls(x), knone)))),
-    ('D2b', 'E', lambda s, x: ([eq(s.sh(x), sRW), neq(s.st(x), INVALID)], eq(s.mt(x), s.sm(x)))),
-    ('B3', 'E', lambda s, x: ([eq(s.dd(x), tt)], Or(eq(s.st(x), DESTROYING), eq(s.st(x), INVALID)))),
-    ('L', 'E', lambda s, x: ([Or(eq(s.st(x), STOPPED), eq(s.st(x), RUNNING)), Keep(s.ls(x))],
-                             neq(s.sh(x), sRW))),
-    ('E2', 'E', lambda s, x: ([Or(eq(s.st(x), STOPPED), And(eq(s.st(x), RUNNING), neq(s.ph(x), IDLE))),
-                               Keep(s.ls(x))], eq(s.mm(x), s.sn(x)))),
+    ('L7', 'E', lambda s, x: ([eq(s.ph(x), ZEROED), neq(s.sh(x), sRW)], eq(s.mm(x), ZERO))),
+    ('L8a', 'E', lambda s, x: ([eq(s.st(x), FRESH)], eq(s.ls(x), knone))),
+    ('L8b', 'E', lambda s, x: ([_pend(s, x), Or(eq(s.ls(x), knone), eq(s.ls(x), sharerw))], eq(s.sh(x), sRW))),
+    ('L8c', 'E', lambda s, x: ([Or(eq(s.st(x), STOPPED), eq(s.st(x), RUNNING)), Keep(s.ls(x))],
+                               neq(s.sh(x), sRW))),
+    ('L9', 'E', lambda s, x: ([eq(s.sh(x), sRW), neq(s.st(x), INVALID)], eq(s.mt(x), s.sm(x)))),
+    ('L10', 'E', lambda s, x: ([Or(eq(s.st(x), STOPPED), And(eq(s.st(x), RUNNING), neq(s.ph(x), IDLE))),
+                                Keep(s.ls(x))], eq(s.mm(x), s.sn(x)))),
 ]
 CL = {c[0]: c for c in CLAUSES}
 # the clauses each preservation lemma of ADM.v hands to crush
 PRES_FACTS = {
-    'S1': 'S1 S2', 'S2': 'S1 S2', 'S3': 'S3', 'S4': 'S1 S2 S4', 'S5': 'S1 S2 S5',
-    'A2': 'S1 S2 A2 B2', 'B2': 'S1 S2 S4 A1 B2', 'A3': 'S1 S2 A2 B2 A3', 'D2c': 'S1 S2 S4 D2c',
-    'A1': 'S1 S2 S4 A1', 'A8': 'S1 S2 S4 A2 A8', 'E1': 'S1 S2 A2 B2 E1', 'Z': 'S1 S2 Z',
-    'Dirty': 'S1 S2 S5 A3 Dirty', 'B5': 'S1 S2 S4 B5', 'D2b': 'S2 D2b', 'B3': 'S1 S2 B3',
-    'L': 'B5 L', 'E2': 'S1 S2 A3 B5 L E2',
+    'L1a': 'L1a L1b', 'L1b': 'L1a L1b', 'L2': 'L1a L1b L2', 'L3': 'L1a L1b L2 L3',
+    'L4': 'L1a L1b L3 L4', 'L5': 'L1a L1b L3 L4 L5', 'L6': 'L1a L1b L4 L6', 'L7': 'L1a L1b L5 L7',
+    'L8a': 'L1a L1b L8a', 'L8b': 'L1a L1b L8a L8b', 'L8c': 'L8a L8c', 'L9': 'L1b L9',
+    'L10': 'L1a L1b L5 L8a L8c L10',
 }
 # name -> label, sorts, function to a list of (antecedents, consequent)
 SCHEMAS = {c[0]: (c[0], c[1], (lambda fn: lambda *a: [fn(S, *a)])(c[2])) for c in CLAUSES}
-SCHEMAS['running_of_ctx'] = ('running_of_ctx', 'EH', lambda x, y: [(
-    [Or(eq(S.cx(y), Enc(x)), eq(S.cx(y), Sm(x)))], And(eq(S.st(x), RUNNING), eq(S.rn(x), Some(y))))])
-SCHEMAS['running_of_phase'] = ('running_of_phase', 'E', lambda x: [(
-    [Or(eq(S.ph(x), REVOKING), eq(S.ph(x), VALIDATING))], eq(S.st(x), RUNNING))])
-SCHEMAS['C1'] = ('C1', 'EEA', lambda x, w, a: [
+SCHEMAS['K1'] = ('K1', 'EEA', lambda x, w, a: [
     ([In(a, S.epm(x)), In(a, S.adm(x))], BOT),
     ([Prot(S, x, a), P('SMR', a)], BOT),
     ([neq(x, w), Prot(S, x, a), Prot(S, w, a)], BOT)])
@@ -578,8 +573,7 @@ def stop(name, s, m, k, guards, axioms=()):
     return Rule(name, True, [eq(S.cx(H0), Enc(E0)), eq(S.st(E0), RUNNING)] + guards, dict(
         st=E(STOPPED), sh=E(s), mt=E(m), rn=E(botH), cx=Hu(Host),
         pm=by_share(s, PMONE(pNONE), PMALL(pR), PMALL(pRW)),
-        sec=by_share(s, None, E(ff), E(ff)), ls=k,
-        dt=by_share(s, None, None, E(tt)), sm=by_share(s, None, None, E(m)),
+        ls=k, sm=by_share(s, None, None, E(m)),
         sn=E(S.mm(E0))), axioms)
 
 
@@ -588,8 +582,8 @@ def exh(t): return Or(eq(t, sNONE), eq(t, sRONLY), eq(t, sRW))
 
 RULES = [
     Rule('Create', True, [eq(S.cx(H0), Host), eq(S.st(E0), INVALID)], dict(
-        st=E(FRESH), sh=E(sRW), mt=E(Some(M0)), pm=PMALL(pNONE), mm=E(D0), sec=E(ff),
-        ls=E(knone), dt=E(tt), sm=E(Some(M0)), dd=E(ff))),
+        st=E(FRESH), sh=E(sRW), mt=E(Some(M0)), pm=PMALL(pNONE), mm=E(D0),
+        ls=E(knone), sm=E(Some(M0)))),
     Rule('RunBegin', True, [eq(S.cx(H0), Host), eq(S.st(E0), FRESH)], dict(
         st=E(RUNNING), ph=E(VALIDATING), rn=E(Some(H0)), cx=Hu(Sm(E0)))),
     Rule('ResumeBegin', True, [eq(S.cx(H0), Host), eq(S.st(E0), STOPPED), eq(S.ph(E0), IDLE)], dict(
@@ -600,12 +594,11 @@ RULES = [
     Rule('ValidatePass', True,
          [eq(S.ph(E0), VALIDATING), eq(S.rn(E0), Some(H0)),
           Or(neq(S.sh(E0), sRW), WF(S.mm(E0), S.mt(E0)))], dict(
-             sh=E(sNONE), mt=E(botM), ph=E(IDLE), cx=Hu(Enc(E0)), pm=PMONE(pRW),
-             dt=by_share(S.sh(E0), None, None, E(ff))), [exh(S.sh(E0))]),
+             sh=E(sNONE), mt=E(botM), ph=E(IDLE), cx=Hu(Enc(E0)), pm=PMONE(pRW)), [exh(S.sh(E0))]),
     Rule('ValidateFail', True,
          [eq(S.ph(E0), VALIDATING), eq(S.rn(E0), Some(H0)), eq(S.sh(E0), sRW),
           Not(WF(S.mm(E0), S.mt(E0)))], dict(
-             st=E(DESTROYING), ph=E(IDLE), rn=E(botH), cx=Hu(Host), dd=E(tt))),
+             st=E(DESTROYING), ph=E(IDLE), rn=E(botH), cx=Hu(Host))),
     stop('StopShare', SV, MV, by_share(SV, E(sharenone), E(sharero), E(sharerw)),
          [Imp(eq(SV, sRW), neq(MV, botM)), Imp(neq(MV, botM), eq(SV, sRW))], [exh(SV)]),
     stop('StopInvoluntary', sNONE, botM, E(invol), []),
@@ -614,14 +607,14 @@ RULES = [
          [eq(S.cx(H0), Host), Or(eq(S.st(E0), FRESH), eq(S.st(E0), STOPPED)), eq(S.ph(E0), IDLE)],
          dict(st=E(DESTROYING))),
     Rule('DestroyZero', False, [eq(S.st(E0), DESTROYING), eq(S.ph(E0), IDLE)], dict(
-        ph=E(ZEROED), mm=E(ZERO), sec=E(ff))),
+        ph=E(ZEROED), mm=E(ZERO))),
     Rule('DestroyFree', False, [eq(S.st(E0), DESTROYING), eq(S.ph(E0), ZEROED)], dict(
         st=E(INVALID), sh=E(sNONE), mt=E(botM), ph=E(IDLE), pm=PMALL(pNONE), ls=E(knone),
-        dt=E(ff), sm=E(botM))),
-    Rule('EncWrite', True, [eq(S.cx(H0), Enc(E0)), eq(S.pm(E0, H0), pRW)], dict(mm=E(D0), sec=E(tt))),
+        sm=E(botM))),
+    Rule('EncWrite', True, [eq(S.cx(H0), Enc(E0)), eq(S.pm(E0, H0), pRW)], dict(mm=E(D0))),
     Rule('AdvWrite', True,
          [Or(eq(S.cx(H0), Host), Ex(EB, 'E', And(neq(EB, E0), eq(S.cx(H0), Enc(EB))))),
-          neq(S.st(E0), INVALID), eq(S.pm(E0, H0), pRW)], dict(mm=E(D0), sec=E(ff), dt=E(tt))),
+          neq(S.st(E0), INVALID), eq(S.pm(E0, H0), pRW)], dict(mm=E(D0))),
 ]
 RULE = {r.name: r for r in RULES}
 # the transitions of ADMRegions.v
@@ -632,8 +625,8 @@ RRULES = [
          dict(RULE['DestroyFree'].upd, epm=E(EMPTY), adm=E(EMPTY))),
     Rule('SR_Other', False, [], {f: ANY for f in FIELDS[:-2]}, has_e=False, schemas=['SameInvalid']),
 ]
-INIT = dict(st=INVALID, sh=sNONE, mt=botM, ph=IDLE, rn=botH, cx=Host, pm=pNONE, mm=ZERO, sec=ff,
-            ls=knone, dt=ff, sm=botM, dd=ff, sn=ZERO, epm=EMPTY, adm=EMPTY)
+INIT = dict(st=INVALID, sh=sNONE, mt=botM, ph=IDLE, rn=botH, cx=Host, pm=pNONE, mm=ZERO,
+            ls=knone, sm=botM, sn=ZERO, epm=EMPTY, adm=EMPTY)
 
 
 def post_facts(rule, t):
@@ -795,82 +788,66 @@ def initial():
     return out
 
 
-# the step properties of ADM.v: name, facts handed to act, variables, statement
+KSTOP = [knone, sharenone, sharero, sharerw, invol, exit]
+PE, SE = S.pm(E0, H0), S.sh(E0)
+LEQ = [Fact('def', [], P('leq', a, b)) for a, b in
+       [(pNONE, pNONE), (pNONE, pR), (pNONE, pRW), (pR, pR), (pR, pRW), (pRW, pRW)]]
+HP = [Fact('def', [], eq(F('hp', a), b)) for a, b in [(sNONE, pNONE), (sRONLY, pR), (sRW, pRW)]]
+
+
+def _enter(g):
+    """About the transition that enters the enclave."""
+    return Imp(neq(S.cx(Y), Enc(X)), Imp(eq(S_.cx(Y), Enc(X)), g))
+
+
+def _exh(t):
+    return (Or(*[eq(t, k) for k in KSTOP]), 'exh')
+
+
+# the step properties of ADM.v: name, clauses used, variables, statement, case analyses
 STEP = [
-    ('A4_RevokedBeforeEnter', 'B2', [X], [Y],
-     Imp(neq(S.cx(Y), Enc(X)), Imp(eq(S_.cx(Y), Enc(X)), All(Z, 'H', eq(S.pm(X, Z), pNONE))))),
-    ('A7_ShareStateIntegrity', 'S1 S2', [X], [],
-     Imp(Or(neq(S_.sh(X), S.sh(X)), neq(S_.mt(X), S.mt(X))), Or(
-         And(eq(S.st(X), INVALID), eq(S_.st(X), FRESH)),
-         Ex(HB, 'H', And(eq(S.cx(HB), Enc(X)), eq(S_.cx(HB), Host))),
-         And(eq(S.ph(X), VALIDATING), Ex(HB, 'H', And(eq(S.cx(HB), Sm(X)), eq(S_.cx(HB), Enc(X))))),
-         And(eq(S.st(X), DESTROYING), eq(S_.st(X), INVALID))))),
-    ('A9_NoSecretAtRelease', 'Z', [X], [],
-     Imp(eq(S.st(X), DESTROYING), Imp(eq(S_.st(X), INVALID), eq(S.sec(X), ff)))),
-    ('B5_EnterOnlyViaValidation', 'S1 S2 D2b', [X], [Y],
-     Imp(neq(S.cx(Y), Enc(X)), Imp(eq(S_.cx(Y), Enc(X)), And(
-         eq(S.ph(X), VALIDATING), Imp(eq(S.sh(X), sRW), WF(S.mm(X), S.sm(X))))))),
-    ('D1_CallerRestriction', 'S1 S2', [X], [],
-     And(Imp(eq(S.st(X), RUNNING), Imp(eq(S_.st(X), STOPPED),
-                                       Ex(HB, 'H', And(eq(S.cx(HB), Enc(X)), eq(S_.cx(HB), Host))))),
-         Imp(Or(eq(S.st(X), FRESH), eq(S.st(X), STOPPED)), Imp(
-             eq(S_.st(X), RUNNING), Ex(HB, 'H', And(eq(S.cx(HB), Host), eq(S_.cx(HB), Sm(X)))))))),
+    ('E1_RevokedBeforeEnter', 'L3', [X], [Y], _enter(All(Z, 'H', eq(S.pm(X, Z), pNONE)))),
+    ('E2_Integrity', 'L1a L1b L8b L9 L10', [X], [Y],
+     _enter(And(eq(S_.mm(X), S.mm(X)),
+                Or(And(Keep(S.ls(X)), eq(S.mm(X), S.sn(X))), WF(S.mm(X), S.sm(X))))),
+     [_exh(S.ls(X))]),
 ]
 
 
 def step_properties():
     out = []
-    for name, facts, ev, hv, goal in STEP:
+    for name, facts, ev, hv, goal, *ax in STEP:
         for rule in RULES:
-            out.append((name, rule.name, smallest(rule, ev, hv, facts.split(), goal)))
+            out.append((name, rule.name, smallest(rule, ev, hv, facts.split(), goal, axioms=ax[0] if ax else ())))
     return out
 
 
-H1, H2 = V('h1'), V('h2')
-PE, SE = S.pm(E0, H0), S.sh(E0)
-LEQ = [Fact('def', [], P('leq', a, b)) for a, b in
-       [(pNONE, pNONE), (pNONE, pR), (pNONE, pRW), (pR, pR), (pR, pRW), (pRW, pRW)]]
-HP = [Fact('def', [], eq(F('hp', a), b)) for a, b in [(sNONE, pNONE), (sRONLY, pR), (sRW, pRW)]]
-ADV = Or(eq(S.cx(H0), Host), Ex(EB, 'E', And(neq(EB, E0), eq(S.cx(H0), Enc(EB)))))
+_PERM = dict(axioms=[(Or(eq(PE, pNONE), eq(PE, pR), eq(PE, pRW)), 'exh'), (exh(SE), 'exh')], extra=LEQ + HP)
+_L5 = Imp(neq(S.cx(H0), Enc(E0)), Imp(neq(S.st(E0), INVALID), P('leq', PE, F('hp', SE))))
 # the state properties of ADM.v that have a proof script of their own:
-# name, clauses and lemmas used, hart variables, statement, case analyses
+# name, clauses used, hart variables, statement, case analyses
 STATE = [
-    ('running_of_ctx', 'S1 S2', [H0],
+    ('L1_RunnerConsistent', 'L1a L1b', [H0],
      Imp(Or(eq(S.cx(H0), Enc(E0)), eq(S.cx(H0), Sm(E0))), And(eq(S.st(E0), RUNNING), eq(S.rn(E0), Some(H0)))),
      {}),
-    ('running_of_phase', 'S4', [],
-     Imp(Or(eq(S.ph(E0), REVOKING), eq(S.ph(E0), VALIDATING)), eq(S.st(E0), RUNNING)),
-     dict(axioms=[(dec(S.st(E0), RUNNING), 'dec')])),
-    ('A2_ExclusiveWhileRunning', 'A2', [H0],
+    ('L4_ExclusiveWhileRunning', 'L4', [H0],
      Imp(eq(S.cx(H0), Enc(E0)), And(eq(S.pm(E0, H0), pRW),
                                     All(HB, 'H', Imp(neq(HB, H0), eq(S.pm(E0, HB), pNONE))))), {}),
-    ('A3_OnlyExplicitGrant', 'A3', [H0],
-     Imp(neq(S.cx(H0), Enc(E0)), Imp(neq(S.st(E0), INVALID), P('leq', PE, F('hp', SE)))),
-     dict(axioms=[(Or(eq(PE, pNONE), eq(PE, pR), eq(PE, pRW)), 'exh'), (exh(SE), 'exh')], extra=LEQ + HP)),
-    ('A6_IsolatedWhenNotShared', 'D2c A3', [H0],
-     Imp(eq(SE, sNONE), Imp(neq(PE, pNONE), eq(S.cx(H0), Enc(E0)))),
-     dict(axioms=[(dec(S.cx(H0), Enc(E0)), 'dec'), (dec(S.st(E0), INVALID), 'dec')])),
-    ('E1_NoUnintendedDisclosure', 'E1', [H0], Imp(eq(S.sec(E0), tt), Imp(ADV, eq(PE, pNONE))), {}),
-    ('B1_ValidatedBeforeRun', 'Dirty S5', [H0], Imp(eq(S.cx(H0), Enc(E0)), eq(S.dt(E0), ff)),
-     dict(axioms=[(Or(eq(S.dt(E0), tt), eq(S.dt(E0), ff)), 'exh')])),
-    ('B3_FailClosed', 'B3 running_of_ctx', [],
-     Imp(eq(S.dd(E0), tt), And(Or(eq(S.st(E0), DESTROYING), eq(S.st(E0), INVALID)),
-                               All(HB, 'H', neq(S.cx(HB), Enc(E0))))), {}),
-    ('B4_FreshMetadata', 'D2b running_of_phase', [],
-     Imp(eq(S.ph(E0), VALIDATING), Imp(eq(SE, sRW), eq(S.mt(E0), S.sm(E0)))), {}),
-    ('B5_FreshNeedsValidation', 'B5', [],
-     Imp(eq(S.st(E0), FRESH), And(eq(SE, sRW), eq(S.dt(E0), tt))), {}),
-    ('E2_ContentsPreserved', 'E2 S2 S3', [],
-     Imp(Or(eq(S.st(E0), STOPPED), eq(S.st(E0), RUNNING)), Imp(Keep(S.ls(E0)), Imp(
-         All(HB, 'H', neq(S.cx(HB), Enc(E0))), eq(S.mm(E0), S.sn(E0))))),
-     dict(axioms=[(Or(Ex(HB, 'H', eq(S.rn(E0), Some(HB))), eq(S.rn(E0), botH)), 'exh')])),
-    ('D2a_RunningConsistent', 'S1 S2 S5', [H0],
-     Imp(eq(S.cx(H0), Enc(E0)), And(eq(S.st(E0), RUNNING), eq(S.ph(E0), IDLE), eq(S.rn(E0), Some(H0)),
-                                    eq(SE, sNONE), eq(S.mt(E0), botM))), {}),
-    ('D2d_SingleRunner', 'S1', [H1, H2],
-     Imp(Or(eq(S.cx(H1), Enc(E0)), eq(S.cx(H1), Sm(E0))),
-         Imp(Or(eq(S.cx(H2), Enc(E0)), eq(S.cx(H2), Sm(E0))), eq(H1, H2))), {}),
+    ('L5_OnlyExplicitGrant', 'L5', [H0], _L5, _PERM),
+    ('L8_PendingValidation', 'L8b', [],
+     Imp(_pend(S, E0), Imp(Not(Keep(S.ls(E0))), eq(SE, sRW))), dict(axioms=[_exh(S.ls(E0))])),
+    ('E1_Confidentiality', 'L4 L5 L6 L7', [H0],
+     And(_L5,
+         Imp(eq(S.cx(H0), Enc(E0)), All(HB, 'H', Imp(neq(HB, H0), eq(S.pm(E0, HB), pNONE)))),
+         Imp(eq(S.st(E0), STOPPED), Imp(Or(eq(S.ls(E0), invol), eq(S.ls(E0), exit)),
+                                       And(eq(SE, sNONE), eq(PE, pNONE)))),
+         Imp(eq(S.ph(E0), ZEROED), Imp(neq(SE, sRW), eq(S.mm(E0), ZERO)))),
+     _PERM),
 ]
+# theorems that are clauses of the invariant themselves
+DIRECT = [('L2_InitialProtection', 'l2'), ('L3_NoAccessDuringValidation', 'l3'),
+          ('L6_NoGrantWithoutShare', 'l6'), ('L7_ZeroedBeforeRelease', 'l7'),
+          ('L9_FreshMetadata', 'l9'), ('L10_ContentsPreserved', 'l10')]
 
 
 def state_properties():
@@ -886,7 +863,7 @@ def step_cases():
     DestroyFree keep the set of existing enclaves."""
     goal = And(Imp(eq(S.st(X), INVALID), eq(S_.st(X), INVALID)),
                Imp(eq(S_.st(X), INVALID), eq(S.st(X), INVALID)))
-    return [(r.name, smallest(r, [X], [], ['running_of_phase'], goal))
+    return [(r.name, smallest(r, [X], [], ['L1b'], goal))
             for r in RULES if r.name not in ('Create', 'DestroyFree')]
 
 
@@ -915,10 +892,10 @@ def unprime(f):
 
 
 def regions():
-    """C1_reachable and lifecycle_reachable: the initial pair and the three
+    """K1_reachable and lifecycle_reachable: the initial pair and the three
     transitions of stepR."""
     out = []
-    for title, goals, facts, av in [('C1_reachable', C1_GOALS, ['C1', 'empty'], [AV]),
+    for title, goals, facts, av in [('K1_reachable', C1_GOALS, ['K1', 'empty'], [AV]),
                                     ('lifecycle_reachable', LIFE_GOALS, ['IH', 'empty'], [])]:
         for i, (ev, goal) in enumerate(goals):
             _id[0] = 0
@@ -949,7 +926,7 @@ def derived():
     out = []
     for name, goal in DERIVED:
         _id[0] = 0
-        out.append((name, solve(setup(None, [E0], [H0], ['C1'], goal, avars=[AV]), goal)))
+        out.append((name, solve(setup(None, [E0], [H0], ['K1'], goal, avars=[AV]), goal)))
     return out
 
 
@@ -958,12 +935,11 @@ def derived():
 TN = {'sNONE': 'NONE', 'sRONLY': 'RONLY', 'sRW': 'RW', 'pNONE': 'NONE', 'pR': 'Rd', 'pRW': 'RW',
       'botH': 'bot', 'botM': 'bot', 'm0': 'm_0', 'zero': '0', 'WF': 'WFo', 'EMPTY': 'emptyset',
       'Re': 'R_e', 'Ra': 'R_a', 'e1': 'e_1', 'e2': 'e_2', 'h1': 'h_1', 'h2': 'h_2', 'x1': 'x_1', 'x2': 'x_2'}
-TL = {'st': 5, 'sh': 5, 'mt': 4, 'ph': 5, 'rn': 6, 'cx': 3, 'pm': 3, 'mm': 3, 'sec': 6, 'ls': 8,
-      'dt': 5, 'sm': 8, 'dd': 4, 'sn': 4, 'WF': 2, 'EP': 7, 'hp': 8}
+TL = {'st': 5, 'sh': 5, 'mt': 4, 'ph': 5, 'rn': 6, 'cx': 3, 'pm': 3, 'mm': 3, 'ls': 8,
+      'sm': 8, 'sn': 4, 'WF': 2, 'EP': 7, 'hp': 8}
 RL = {'→I': '$->$I', '→E': '$->$E', '∧I': '$and$I', '∧E': '$and$E', '∨I': '$or$I', '∨E': '$or$E',
       '¬I': '$not$I', '¬E': '$not$E', '⊥E': '$bot$E', '∀I': '$forall$I', '∀E': '$forall$E',
-      '∃I': '$exists$I', '∃E': '$exists$E', '=': '$=$',
-      'running_of_ctx': 'ctx', 'running_of_phase': 'phase'}
+      '∃I': '$exists$I', '∃E': '$exists$E', '=': '$=$'}
 
 
 def tt_(t):
@@ -1289,8 +1265,8 @@ def main_typ():
     pr('#let steps(t) = [')
     for name, rn, p in step_properties():
         if rn == 'Create':
-            pr('== %s (`%s`)' % (name.split('_')[0], name))
-        pr('=== %s, %s\n%s' % (name.split('_')[0], rn, figure(p)))
+            pr('== `%s`' % name)
+        pr('=== `%s`, %s\n%s' % (name, rn, figure(p)))
     pr(']')
 
     pr('#let states = (')
@@ -1298,6 +1274,11 @@ def main_typ():
         pr('  %s: [%s],' % (name, figure(p)))
     pr(')')
 
+    n = (len(initial()) + len(res) + len(step_properties()) + len(STATE)
+         + len(step_cases()) + len(regions()) + len(DERIVED))
+    fr = sum(1 for r in res if r[3])
+    pr('#let counts = (clauses: %d, rules: %d, pairs: %d, frames: %d, shown: %d, steps: %d, figures: %d)'
+       % (len(CLAUSES), len(RULES), len(res), fr, len(res) - fr, len(STEP), n))
     pr('#let stepcases = [')
     for rn, p in step_cases():
         pr('=== %s\n%s' % (rn, figure(p)))
@@ -1325,8 +1306,7 @@ RC = {'sNONE': 'SH_NONE', 'sRONLY': 'SH_RONLY', 'sRW': 'SH_RW', 'pNONE': 'P_NONE
       'sharenone': 'K_share_none', 'sharero': 'K_share_ro', 'sharerw': 'K_share_rw', 'invol': 'K_invol',
       'exit': 'K_exit', 'EMPTY': 'emptyR'}
 RF = {'st': 'state', 'sh': 'share', 'mt': 'meta', 'ph': 'phase', 'rn': 'runner', 'cx': 'ctx', 'pm': 'pmp',
-      'mm': 'mem', 'sec': 'secret', 'ls': 'lastStop', 'dt': 'dirty', 'sm': 'sentMeta', 'dd': 'dead',
-      'sn': 'snap'}
+      'mm': 'mem', 'ls': 'lastStop', 'sm': 'sentMeta', 'sn': 'snap'}
 RV = {'s': 'sh', 'zero': 'Zero'}
 # parameters and post-state of the constructors of step
 RSTEP = {
@@ -1523,7 +1503,7 @@ class Rq:
                 out.append('destruct %s as [hq|]; [left; exists hq; reflexivity | right; reflexivity].'
                            % self.t(c[2][1]))
             else:
-                out.append('destruct %s; auto.' % self.t(c[1][1]))
+                out.append('destruct %s; auto 8.' % self.t(c[1][1]))
         else:
             self.clause(p, out)
 
@@ -1616,7 +1596,7 @@ def rocq_adm(src):
     out.append('Theorem fig_inv_reachable : forall s, reachable s -> Inv s.\nProof.\n  induction 1.\n'
                '  - exact fig_inv_init.\n  - eapply fig_inv_step; eassumption.\nQed.\n')
     # step properties
-    spec = {n: (ev, hv, goal) for n, _, ev, hv, goal in STEP}
+    spec = {r[0]: r[2:5] for r in STEP}
     for name, rn, p in step_properties():
         ev, hv, goal = spec[name]
         out.append(case_lemma('figt', name, RULE[rn], ev + hv, goal, p, cl))
@@ -1628,8 +1608,6 @@ def rocq_adm(src):
     names = []
     out.append('Section FigState.\nVariable s : St.\nHypothesis R : reachable s.\n')
     cl = inv_clause('(fig_inv_reachable s R)')
-    cl['running_of_ctx'] = lambda j, a: '(fig_running_of_ctx %s)' % ' '.join(a)
-    cl['running_of_phase'] = lambda j, a: '(fig_running_of_phase %s)' % ' '.join(a)
     for (name, _, hv, goal, _), (_, p) in zip(STATE, state_properties()):
         rq = Rq(cl)
         vs = ' '.join(rq.t(v) for v in [E0] + hv)
@@ -1637,15 +1615,13 @@ def rocq_adm(src):
         out.append('Lemma figc_%s : %s\nProof.\n  first [ exact fig_%s | unfold Adversarial; exact fig_%s ].\nQed.\n'
                    % (name, stm[name], name, name))
         names.append('figc_' + name)
-    for name, k in [('A1_InitialProtection', 'a1'), ('A8_InvoluntaryStopSafe', 'a8'),
-                    ('B2_NoAccessDuringValidation', 'b2'), ('D2b_MetaMatchesSent', 'd2b'),
-                    ('D2c_InvalidConsistent', 'd2c')]:
+    for name, k in DIRECT:
         out.append('Lemma figc_%s : %s\nProof. exact (i_%s s (fig_inv_reachable s R)). Qed.\n' % (name, stm[name], k))
         names.append('figc_' + name)
     out.append('End FigState.\n')
     # step_cases of ADMRegions.v
     goal = And(Imp(eq(S.st(X), INVALID), eq(S_.st(X), INVALID)), Imp(eq(S_.st(X), INVALID), eq(S.st(X), INVALID)))
-    cl = {'running_of_phase': lambda j, a: '(fig_running_of_phase s R %s)' % ' '.join(a)}
+    cl = inv_clause('(fig_inv_reachable s R)')
     for rn, p in step_cases():
         out.append(case_lemma('figk', 'step_cases', RULE[rn], [X], goal, p, cl, '(s : St) (R : reachable s)'))
     out.append('End ADM.\n')
@@ -1663,19 +1639,19 @@ def rocq_regions(src):
         'SR_Other': "(Hi : forall e, state s e = INVALID <-> state s' e = INVALID)",
     }
     cl = {
-        'C1': lambda j, a: ['(proj1 (proj1 C1 %s) %s)' % (a[0], a[2]), '(proj2 (proj1 C1 %s) %s)' % (a[0], a[2]),
-                            '(fun n => proj2 C1 %s %s n %s)' % (a[0], a[1], a[2])][j],
+        'K1': lambda j, a: ['(proj1 (proj1 K1 %s) %s)' % (a[0], a[2]), '(proj2 (proj1 K1 %s) %s)' % (a[0], a[2]),
+                            '(fun n => proj2 K1 %s %s n %s)' % (a[0], a[1], a[2])][j],
         'IH': lambda j, a: '(proj%d (IH %s))' % (j + 1, a[0]),
         'NoOverlap': lambda j, a: ['(proj1 NO %s)' % a[1], '(proj1 (proj2 NO) %s)' % a[1],
                                    '(fun n => proj2 (proj2 NO) %s n %s)' % (a[0], a[1])][j],
         'SameInvalid': lambda j, a: '(proj%d (Hi %s))' % (j + 1, a[0]),
     }
-    ih = {'C1_reachable': '(C1 : C1_RegionsDisjoint r)',
+    ih = {'K1_reachable': '(K1 : K1_RegionsDisjoint r)',
           'lifecycle_reachable': '(IH : forall x, state s x = INVALID <-> (Empty (epm r x) /\\ Empty (adm r x)))'}
-    goals = {'C1_reachable': C1_GOALS, 'lifecycle_reachable': LIFE_GOALS}
+    goals = {'K1_reachable': C1_GOALS, 'lifecycle_reachable': LIFE_GOALS}
     for title, i, rn, p in regions():
         ev, goal = goals[title][i]
-        vs = ev + ([AV] if title == 'C1_reachable' else [])
+        vs = ev + ([AV] if title == 'K1_reachable' else [])
         name = 'fig_%s_%d_%s' % (title, i + 1, rn)
         if rn == 'RR_init':
             rq = Rq({}, s='init', r='(mkRg (fun _ => emptyR) (fun _ => emptyR))')
@@ -1721,9 +1697,42 @@ def main_rocq(adm, regions_v, outdir):
     open(outdir + '/FigADM.v', 'w').write(rocq_adm(open(adm).read()))
     open(outdir + '/FigRegions.v', 'w').write(rocq_regions(open(regions_v).read()))
 
+
+def main_deps():
+    """The clauses that the figures of each clause and theorem use."""
+    dep = {}
+    for name, _, p, _ in preservation():
+        dep.setdefault(name, set()).update(used(p, set()))
+    thm = {}
+    for name, _, p in step_properties():
+        thm.setdefault(name, set()).update(used(p, set()))
+    for name, p in state_properties():
+        thm[name] = used(p, set())
+    names = [c[0] for c in CLAUSES]
+
+    def row(d):
+        return '\n'.join('  ("%s", (%s)),' % (n, ''.join('"%s", ' % k for k in names if k in d[n] and k != n))
+                          for n in d)
+    print('// Generated by prooftree.py; do not edit.')
+    print('#let clause-deps = (\n%s\n)' % row(dep))
+    print('#let theorem-deps = (\n%s\n)' % row(thm))
+    # the clauses each theorem needs, with those their preservation needs
+    need = {}
+    for t in thm:
+        todo = list(thm[t])
+        while todo:
+            n = todo.pop()
+            if n in dep and t not in need.setdefault(n, []):
+                need[n].append(t)
+                todo.extend(dep[n])
+    print('#let clause-uses = (\n%s\n)' % '\n'.join(
+        '  ("%s", (%s)),' % (n, ''.join('"%s", ' % t for t in thm if t in need.get(n, []))) for n in names))
+
 if __name__ == '__main__':
     if sys.argv[1:2] == ['typ']:
         main_typ()
+    elif sys.argv[1:2] == ['deps']:
+        main_deps()
     elif sys.argv[1:2] == ['rocq']:
         main_rocq(*sys.argv[2:5])
     else:

@@ -1,4 +1,4 @@
-DOCS := MODEL MODEL.en PROOF PROOF.en
+DOCS := MODEL MODEL.en PROOF PROOF.en SUMMARY SUMMARY.en
 PDFS := $(addsuffix .pdf,$(DOCS))
 PYTHON ?= python3
 
@@ -27,6 +27,12 @@ PROOF.pdf PROOF.en.pdf: TYPST_FLAGS += --no-pdf-tags
 docs/proof-gen.typ: docs/prooftree.py
 	$(PYTHON) $< typ > $@
 
+# SUMMARY: what rocq/ADM.v proves and how the proof is built.
+SUMMARY.pdf SUMMARY.en.pdf: docs/summary.typ docs/proof-deps.typ
+
+docs/proof-deps.typ: docs/prooftree.py
+	$(PYTHON) $< deps > $@
+
 # --- TLA+ model checking -----------------------------------------------------
 
 TLC ?= tlc
@@ -36,11 +42,10 @@ TLC_META := $(CURDIR)/tla/.tlc
 REACH := Reach_ResumedAfterRWShare Reach_TwoEnclavesRunning \
 	Reach_SharedVisibleToOtherEnclave Reach_PartialRevocation \
 	Reach_ValidationFails
-REACH_REGIONS := Reach_NonNapotADM
 
 # Design model: both runs must report no error.
-#   ADM.cfg        groups A, B, D, E (regions abstracted away)
-#   ADMRegions.cfg group C (region placement and PMP entry priority)
+#   ADM.cfg        E1, E2 and L1-L10 (regions abstracted away)
+#   ADMRegions.cfg the premises K1 and K2 (region placement, entry priority)
 check:
 	cd tla && $(TLC) $(TLC_FLAGS) -metadir $(TLC_META)/check -config ADM.cfg ADM.tla
 	cd tla && $(TLC) $(TLC_FLAGS) -metadir $(TLC_META)/check-regions \
@@ -64,7 +69,6 @@ endef
 
 reach:
 	$(call run_reach,ADM,ADM_reach.cfg,$(REACH))
-	$(call run_reach,ADMRegions,ADMRegions_reach.cfg,$(REACH_REGIONS))
 
 # --- Implementation model (ADMImpl.tla) ---------------------------------------
 
@@ -277,8 +281,8 @@ rocq/ADMRegions.vo: rocq/ADM.vo
 
 # Design model: every property is proved for all reachable states, and no
 # theorem depends on an axiom (each Print Assumptions reports "Closed").
-#   ADM.v         groups A, B, D, E   (4-5 min, 3.5 GB peak)
-#   ADMRegions.v  group C
+#   ADM.v         E1, E2 and the intermediate properties L1-L10 (about 3 min)
+#   ADMRegions.v  the premises K1 and K2
 prove: rocq/ADM.vo rocq/ADMRegions.vo
 	$(ROCQ) compile $(ROCQ_FLAGS) rocq/Assumptions.v > $(ROCQ_LOG)
 	@cat $(ROCQ_LOG)
@@ -300,9 +304,9 @@ prove-figures: rocq/ADM.vo
 	@n=$$(grep -c '^Closed under the global context' $(FIG)/adm.log); \
 	 t=$$(grep -c '^Print Assumptions' $(FIG)/FigADM.v); \
 	 test "$$n" = "$$t" || { echo "some theorem depends on an axiom"; exit 1; }; \
-	 echo "$$(cat $(FIG)/Fig*.v | grep -c '^Lemma fig') lemmas of the figures proved; $$n theorems closed"
+	 echo "$$(cat $(FIG)/FigADM.v $(FIG)/FigRegions.v | grep -c '^Lemma fig') lemmas of the figures proved; $$n theorems closed"
 
 clean:
-	rm -f $(PDFS) docs/proof-gen.typ
+	rm -f $(PDFS) docs/proof-gen.typ docs/proof-deps.typ
 	rm -rf tla/.tlc cbmc/.out $(FIG)
 	rm -f rocq/*.vo rocq/*.vok rocq/*.vos rocq/*.glob rocq/.*.aux $(ROCQ_LOG)

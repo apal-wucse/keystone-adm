@@ -1,4 +1,4 @@
-(** * Region placement and PMP entry priority (group C)
+(** * Region placement and PMP entry priority (premises K1 and K2)
 
     Rocq counterpart of [verif/tla/ADMRegions.tla] (MODEL.typ Section
     7.3).  The design model of ADM.v is extended with the physical placement
@@ -70,7 +70,7 @@ Definition setR (r : Rg) (e : EID) (Re Ra : Region) : Rg :=
 
 Definition emptyR : Region := fun _ => False.
 
-(** C1: the new regions overlap neither each other, the SM, nor any region
+(** K1: the new regions overlap neither each other, the SM, nor any region
     of another enclave. *)
 Definition NoOverlap (r : Rg) (e : EID) (Re Ra : Region) : Prop :=
   Disjoint Re Ra /\ Disjoint (Union Re Ra) SMRegion /\
@@ -135,26 +135,30 @@ Proof.
       do_enc_write, do_adv_write, updE; cbn;
     try destruct (eid_eq_dec x e); subst; try tauto;
     try (split; intro; intuition congruence).
-  (* ValidateFail: an enclave under validation is RUNNING *)
-  pose proof (running_of_phase Hart EID Data Meta hart_eq_dec eid_eq_dec
-                Zero WF s R e (or_intror H)).
+  (* ValidateFail: the enclave has a runner, so it is RUNNING (L1) *)
+  match goal with
+  | Hr : _ = Some _ |- _ =>
+      pose proof (proj1 (i_l1b _ _ _ _ _ _
+                           (inv_reachable Hart EID Data Meta hart_eq_dec
+                              eid_eq_dec Zero WF s R) _ _ Hr))
+  end.
   split; intro; congruence.
 Qed.
 
 (** ** Properties *)
 
-(** C1: protected regions are pairwise disjoint. *)
-Definition C1_RegionsDisjoint (r : Rg) : Prop :=
+(** K1: protected regions are pairwise disjoint. *)
+Definition K1_RegionsDisjoint (r : Rg) : Prop :=
   (forall e, Disjoint (epm r e) (adm r e) /\ Disjoint (Prot r e) SMRegion) /\
   (forall e1 e2, e1 <> e2 -> Disjoint (Prot r e1) (Prot r e2)).
 
 (** Regions exist exactly while the enclave exists. *)
-Definition C_RegionsFollowLifecycle (s : St) (r : Rg) : Prop :=
+Definition K_RegionsFollowLifecycle (s : St) (r : Rg) : Prop :=
   forall e, state s e = INVALID <-> (Empty (epm r e) /\ Empty (adm r e)).
 
-Lemma C1_reachable : forall p, reachableR p -> C1_RegionsDisjoint (snd p).
+Lemma K1_reachable : forall p, reachableR p -> K1_RegionsDisjoint (snd p).
 Proof.
-  unfold C1_RegionsDisjoint, Disjoint, Prot, Union.
+  unfold K1_RegionsDisjoint, Disjoint, Prot, Union.
   induction 1 as [|p p' _ [IH1 IH2] H].
   - cbn. unfold emptyR. firstorder.
   - destruct H as [s r h e d m0 Re Ra _ _ [N1 [N2 N3]] _ _ | s r e _ _ | ];
@@ -172,9 +176,9 @@ Proof.
 Qed.
 
 Lemma lifecycle_reachable : forall p, reachableR p ->
-  C_RegionsFollowLifecycle (fst p) (snd p).
+  K_RegionsFollowLifecycle (fst p) (snd p).
 Proof.
-  unfold C_RegionsFollowLifecycle, Empty.
+  unfold K_RegionsFollowLifecycle, Empty.
   induction 1 as [|p p' _ IH H].
   - cbn. unfold emptyR. tauto.
   - destruct H as [s r h e d m0 Re Ra _ _ _ NRe NRa | s r e _ _ | s s' r _ Hi];
@@ -207,14 +211,14 @@ Definition MatchPerms (s : St) (r : Rg) (h : Hart) (a : Addr) (p : MPerm)
 Section Derived.
 
 Variables (s : St) (r : Rg).
-Hypothesis C1 : C1_RegionsDisjoint r.
+Hypothesis K1 : K1_RegionsDisjoint r.
 
-(** C2 (consequence): the SM region is matched by no enclave entry, so the
+(** K2 (consequence): the SM region is matched by no enclave entry, so the
     highest-priority entry alone decides, and it grants nothing. *)
 Lemma SMNotShadowed : forall a h p, SMRegion a -> ~ MatchPerms s r h a p.
 Proof.
   intros a h p Ha [[e [He _]] | [e [He _]]];
-    apply (proj2 (proj1 C1 e) a); unfold Prot, Union; auto.
+    apply (proj2 (proj1 K1 e) a); unfold Prot, Union; auto.
 Qed.
 
 (** Whatever the priority order of the middle entries, a page of e's EPM
@@ -225,9 +229,9 @@ Proof.
   intros e h a p Ha. split.
   - intros [[e' [He' P]] | [e' [He' _]]];
       destruct (eid_eq_dec e' e); subst; auto; exfalso.
-    + apply (proj2 C1 e' e n a); unfold Prot, Union; auto.
-    + apply (proj1 (proj1 C1 e) a); auto.
-    + apply (proj2 C1 e' e n a); unfold Prot, Union; auto.
+    + apply (proj2 K1 e' e n a); unfold Prot, Union; auto.
+    + apply (proj1 (proj1 K1 e) a); auto.
+    + apply (proj2 K1 e' e n a); unfold Prot, Union; auto.
   - intro P. left. eauto.
 Qed.
 
@@ -240,9 +244,9 @@ Proof.
   intros e h a p Ha. split.
   - intros [[e' [He' _]] | [e' [He' P]]];
       destruct (eid_eq_dec e' e); subst; auto; exfalso.
-    + apply (proj1 (proj1 C1 e) a); auto.
-    + apply (proj2 C1 e' e n a); unfold Prot, Union; auto.
-    + apply (proj2 C1 e' e n a); unfold Prot, Union; auto.
+    + apply (proj1 (proj1 K1 e) a); auto.
+    + apply (proj2 K1 e' e n a); unfold Prot, Union; auto.
+    + apply (proj2 K1 e' e n a); unfold Prot, Union; auto.
   - intro P. right. eauto.
 Qed.
 
@@ -250,36 +254,36 @@ End Derived.
 
 (** ** Theorems for every reachable state *)
 
-Theorem C1_RegionsDisjoint_holds : forall s r,
-  reachableR (s, r) -> C1_RegionsDisjoint r.
-Proof. intros s r H. exact (C1_reachable _ H). Qed.
+Theorem K1_RegionsDisjoint_holds : forall s r,
+  reachableR (s, r) -> K1_RegionsDisjoint r.
+Proof. intros s r H. exact (K1_reachable _ H). Qed.
 
-Theorem C_RegionsFollowLifecycle_holds : forall s r,
-  reachableR (s, r) -> C_RegionsFollowLifecycle s r.
+Theorem K_RegionsFollowLifecycle_holds : forall s r,
+  reachableR (s, r) -> K_RegionsFollowLifecycle s r.
 Proof. intros s r H. exact (lifecycle_reachable _ H). Qed.
 
-Theorem C2_SMNotShadowed : forall s r a h p,
+Theorem K2_SMNotShadowed : forall s r a h p,
   reachableR (s, r) -> SMRegion a -> ~ MatchPerms s r h a p.
 Proof.
-  intros s r a h p H. apply SMNotShadowed. exact (C1_reachable _ H).
+  intros s r a h p H. apply SMNotShadowed. exact (K1_reachable _ H).
 Qed.
 
-Theorem C_EPMIsolated : forall s r e h a p,
+Theorem K_EPMIsolated : forall s r e h a p,
   reachableR (s, r) -> epm r e a -> (MatchPerms s r h a p <-> p = EpmPerm s h e).
 Proof.
-  intros s r e h a p H. apply EPMIsolated. exact (C1_reachable _ H).
+  intros s r e h a p H. apply EPMIsolated. exact (K1_reachable _ H).
 Qed.
 
-Theorem C_ADMPermFaithful : forall s r e h a p,
+Theorem K_ADMPermFaithful : forall s r e h a p,
   reachableR (s, r) -> adm r e a ->
   (MatchPerms s r h a p <-> p = MP (pmp s e h)).
 Proof.
-  intros s r e h a p H. apply ADMPermFaithful. exact (C1_reachable _ H).
+  intros s r e h a p H. apply ADMPermFaithful. exact (K1_reachable _ H).
 Qed.
 
 (** The properties of ADM.v carry over to the extended model. *)
 Theorem reachableR_inv : forall s r,
-  reachableR (s, r) -> Inv Hart EID Data Meta s.
+  reachableR (s, r) -> Inv Hart EID Data Meta Zero s.
 Proof.
   intros s r H. apply (inv_reachable Hart EID Data Meta hart_eq_dec eid_eq_dec
                          Zero WF s).

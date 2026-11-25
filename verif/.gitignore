@@ -8,4 +8,5 @@
 /rocq/.assumptions.log
 /cbmc/.out/
 /docs/proof-gen.typ
+/docs/proof-deps.typ
 /rocq/.fig/

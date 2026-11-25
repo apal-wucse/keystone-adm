@@ -16,12 +16,12 @@ out=$2
 TLC=${TLC:-tlc}
 TLC_FLAGS=${TLC_FLAGS:--deadlock -workers auto}
 
-INVS="A1_InitialProtection A2_ExclusiveWhileRunning A3_OnlyExplicitGrant
-A6_IsolatedWhenNotShared A8_InvoluntaryStopSafe E1_NoUnintendedDisclosure
-B1_ValidatedBeforeRun B2_NoAccessDuringValidation B3_FailClosed
-B3_NeverRunsAgain B4_FreshMetadata E2_ContentsPreserved D2d_SingleRunner
-D3_SingleDestroyer"
-PROPS="A4_RevokedBeforeEnter A9_NoSecretAtRelease B5_EnterOnlyViaValidation"
+INVS="L1_RunnerConsistent L2_InitialProtection L3_NoAccessDuringValidation
+L4_ExclusiveWhileRunning L5_OnlyExplicitGrant L6_NoGrantWithoutShare
+L7_ZeroedBeforeRelease L8_PendingValidation L9_FreshMetadata
+L10_ContentsPreserved E1_Confidentiality X2_IsolatedWhenNotShared
+X3_FailClosed X3_NeverRunsAgain X4_SingleDestroyer"
+PROPS="E1_RevokedBeforeEnter E2_Integrity"
 
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$out"
