@@ -4,6 +4,7 @@
 #include <sbi/riscv_encoding.h>
 #include <sbi/sbi_console.h>
 #include <sbi/sbi_ecall.h>
+#include <sbi/sbi_ecall_interface.h>
 #include <sbi/sbi_error.h>
 #include <sbi/sbi_hart.h>
 #include <sbi/sbi_illegal_insn.h>
@@ -145,6 +146,16 @@ void sbi_trap_handler_keystone_enclave(struct sbi_trap_regs* regs) {
         break;
     case CAUSE_SUPERVISOR_ECALL:
     case CAUSE_MACHINE_ECALL:
+        /* This handler runs only in enclave context. HSM calls change the
+         * state of the hart without the SM: hart_stop would stop this hart
+         * while the SM still records it in enclave context. Only the host
+         * may make them; refuse them as sbi_ecall_handler returns an error. */
+        if (regs->a7 == SBI_EXT_HSM) {
+            regs->mepc += 4;
+            regs->a0 = SBI_ERR_DENIED;
+            rc       = 0;
+            break;
+        }
         rc  = sbi_ecall_handler(regs);
         msg = "ecall handler failed";
         break;

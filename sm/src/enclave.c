@@ -251,6 +251,26 @@ static unsigned long encl_free_eid(enclave_id eid) {
     return SBI_ERR_SM_ENCLAVE_SUCCESS;
 }
 
+/* Clear what create_enclave writes to the entry of eid, before the eid is
+ * freed: the next create_enclave on this eid writes regions[2] and the ADM
+ * fields only for an enclave with an ADM, and must not find old values. */
+static void clear_enclave_metadata(enclave_id eid) {
+    int i;
+
+    enclaves[eid].encl_satp = 0;
+    enclaves[eid].n_thread  = 0;
+    enclaves[eid].params    = (struct runtime_va_params_t){0};
+    enclaves[eid].pa_params = (struct runtime_pa_params){0};
+    for (i = 0; i < ENCLAVE_REGIONS_MAX; i++) {
+        enclaves[eid].regions[i].type = REGION_INVALID;
+    }
+
+    enclaves[eid].adm_default_protection = DEFAULT_NOPERM;
+    enclaves[eid].adm_state_info.share   = ADM_SHARE_NONE;
+    for (i = 0; i < ADM_SLOT_MAX; i++)
+        enclaves[eid].adm_state_info.type_info[i] = (AdmTypeInfo){ADM_UID_UNUSED, TYPE_NONE, 0};
+}
+
 int get_enclave_region_index(enclave_id eid, enum enclave_region_type type) {
     size_t i;
     for (i = 0; i < ENCLAVE_REGIONS_MAX; i++) {
@@ -484,7 +504,7 @@ unsigned long create_enclave(unsigned long* eidptr, struct keystone_sbi_create c
        it may modify the enclave struct */
     ret = platform_create_enclave(&enclaves[eid]);
     if (ret)
-        goto unset_adm_region;
+        goto clear_metadata;
 
     /* Validate memory, prepare hash and signature for attestation */
     spin_lock(&encl_lock); // FIXME This should error for second enter.
@@ -504,7 +524,9 @@ unlock:
     spin_unlock(&encl_lock);
     // free_platform:
     platform_destroy_enclave(&enclaves[eid]);
-unset_adm_region:
+clear_metadata:
+    clear_enclave_metadata(eid);
+    // unset_adm_region:
     if (adm_enabled) {
         pmp_unset_global(adm_region);
     }
@@ -555,18 +577,7 @@ static void destroy_enclave_body(enclave_id eid) {
     if (rid != -1)
         pmp_region_free_atomic(enclaves[eid].regions[rid].pmp_rid);
 
-    enclaves[eid].encl_satp = 0;
-    enclaves[eid].n_thread  = 0;
-    enclaves[eid].params    = (struct runtime_va_params_t){0};
-    enclaves[eid].pa_params = (struct runtime_pa_params){0};
-    for (i = 0; i < ENCLAVE_REGIONS_MAX; i++) {
-        enclaves[eid].regions[i].type = REGION_INVALID;
-    }
-
-    enclaves[eid].adm_default_protection = DEFAULT_NOPERM;
-    enclaves[eid].adm_state_info.share   = ADM_SHARE_NONE;
-    for (i = 0; i < ADM_SLOT_MAX; i++)
-        enclaves[eid].adm_state_info.type_info[i] = (AdmTypeInfo){ADM_UID_UNUSED, TYPE_NONE, 0};
+    clear_enclave_metadata(eid);
 
     // 3. release eid
     encl_free_eid(eid);
