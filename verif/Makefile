@@ -51,15 +51,15 @@ check:
 	cd tla && $(TLC) $(TLC_FLAGS) -metadir $(TLC_META)/check-regions \
 		-config ADMRegions.cfg ADMRegions.tla
 
-# Reachability witnesses: every invariant must be reported as violated.
+# Reachability witnesses: TLC must report the named violation.
 # One TLC run per witness, each stopping at its first violation.
-# $(1) = module, $(2) = config holding the constants, $(3) = witness names
+# $(1) = module, $(2) = config, $(3) = witnesses, $(4) = optional PROPERTY
 define run_reach
 	@mkdir -p $(TLC_META); for r in $(3); do \
 		cfg=$(TLC_META)/$(1)-$$r.cfg; \
-		{ cat tla/$(2); printf 'INVARIANT %s\n' $$r; } > $$cfg; \
+		{ cat tla/$(2); printf '%s %s\n' '$(or $(4),INVARIANT)' $$r; } > $$cfg; \
 		if (cd tla && $(TLC) $(TLC_FLAGS) -metadir $(TLC_META)/$(1)-$$r -config $$cfg $(1).tla) 2>&1 \
-			| grep -q "Invariant $$r is violated"; then \
+			| grep -Fq "$(if $(4),Action property,Invariant) $$r is violated."; then \
 			echo "reached:     $$r"; \
 		else \
 			echo "NOT REACHED: $$r"; fail=1; \
@@ -76,7 +76,11 @@ IMPL_FIXES := FixValidateFail FixStaleMeta FixNullRW FixShareType \
 	FixDestroyGuard FixHartRestart FixNonRetSuspend FixStopping
 REACH_IMPL := Reach_ResumedAfterRWShare Reach_RunsWhileHartStopped \
 	Reach_ValidationFails Reach_RestartWhileShared Reach_StopSwitchPending \
-	Reach_ResendWaits
+	Reach_ResendWaits Reach_CreateFails
+REACH_IMPL_STEPS := Reach_EmptyInitialEntry Reach_EmptyRWResume \
+	Reach_ZeroRejectedWithEmptyMeta Reach_TwoRegionsAccepted \
+	Reach_PartialMatchRejected Reach_DuplicateUIDRejected Reach_ShapeMismatchRejected \
+	Reach_ReadOnlyResume Reach_ChangedPayloadAccepted
 IMPL_ENV := TLC="$(TLC)" TLC_FLAGS="$(TLC_FLAGS)"
 
 .PHONY: impl impl-original impl-ablation impl-restart impl-resend check-impl
@@ -135,11 +139,14 @@ impl-resend:
 # The fully fixed model: every property must hold, and the witnesses must
 # be reached.
 check-impl:
+	cd tla && $(TLC) $(TLC_FLAGS) -metadir $(TLC_META)/check-impl-metadata \
+		-config ADMImplMetadata.cfg ADMImpl.tla
 	cd tla && $(TLC) $(TLC_FLAGS) -metadir $(TLC_META)/check-impl3 \
 		-config ADMImplFixed3.cfg ADMImpl.tla
 	cd tla && $(TLC) $(TLC_FLAGS) -metadir $(TLC_META)/check-impl2e \
 		-config ADMImplFixed2E.cfg ADMImpl.tla
 	$(call run_reach,ADMImpl,ADMImplFixed.cfg,$(REACH_IMPL))
+	$(call run_reach,ADMImpl,ADMImplMetadata.cfg,$(REACH_IMPL_STEPS),PROPERTY)
 
 # --- CBMC: validate_adm_regions -------------------------------------------------
 

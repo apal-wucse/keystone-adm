@@ -7,7 +7,8 @@
 (* repository and OpenSBI 1.1, with the steps split where the code drops  *)
 (* the enclave lock or crosses harts:                                      *)
 (*                                                                         *)
-(*   create_enclave   Create (ALLOCATED) -> CreateDone (FRESH)              *)
+(*   create_enclave   Create (ALLOCATED) -> CreateDone (FRESH), or         *)
+(*                    -> CreateFail (unset) -> CreateFree (INVALID)        *)
 (*   run_enclave      RunBegin (lock) -> RunValidate (+ enter)             *)
 (*   resume_enclave   ResumeBegin (lock) -> ResumeRevoke -> ResumeValidate *)
 (*                    (+ enter)                                            *)
@@ -18,8 +19,8 @@
 (*                    -> StopSwitch (context_switch_to_host, unlocked)     *)
 (*                    -> StopDone                                          *)
 (*   pmp_set_global, pmp_unset_global (send_and_sync_pmp_ipi)              *)
-(*                    GBegin (record, mask, own entry) -> GDeliver per     *)
-(*                    hart -> GLook / GSend per hart (re-send) -> GDone    *)
+(*                    GBegin (record) -> sample mask -> GDeliver per hart  *)
+(*                    (including self) -> GLook / GSend -> GDone           *)
 (*   HSM (OpenSBI 1.1 sbi_hsm.c, sbi_init.c)                               *)
 (*     hart_start   STOPPED -> PENDING -(sm_init(false))-> PENDING_R       *)
 (*                  -(prepare_next_jump)-> STARTING -(to S-mode)-> STARTED *)
@@ -34,28 +35,25 @@
 (* (osm_pmp_set).  Eff(e, h) is the resulting S/U-mode permission; a hart  *)
 (* that is not running S/U-mode code (not STARTED, or in the SM) has none. *)
 (* pmp_set_global reaches only the harts in the interruptible mask         *)
-(* (STARTED or SUSPENDED as OpenSBI sees them).  The mask is read once,    *)
+(* (STARTED or SUSPENDED as OpenSBI sees them). Each hart is sampled once, *)
 (* the update is then delivered hart by hart, and the HSM state of a hart  *)
 (* may change in between (Resend = "atomic" keeps the earlier model, in    *)
 (* which the whole call is one step).                                      *)
 (*                                                                         *)
 (* The constants Fix* select a corrected implementation, one difference   *)
-(* of MODEL.typ Section 8 at a time.  All FALSE is the code before any     *)
-(* fix.  RestoreAt selects how #7 is fixed when FixHartRestart is TRUE.    *)
+(* of MODEL.typ Section 8 at a time. RestoreAt selects how #7 is fixed     *)
+(* when FixHartRestart is TRUE.                                            *)
 (*                                                                         *)
 (* Abstractions: DEFAULT_NOPERM only; one thread; EPM and UTM are not      *)
 (* modeled; the steps of create_enclave before pmp_set_global are one      *)
-(* step; the record of a global value and the read of the mask are one     *)
-(* step (pmp_lock and mb() in the code).  The ADM contents are one         *)
-(* abstract value from Data, and validate_adm_regions accepts them iff     *)
-(* they match some used metadata slot.  This is what the code did before   *)
-(* Section 8 #2 was fixed; the code now accepts less, which only removes   *)
-(* behaviours.                                                             *)
+(* step. ADM contents have a layout, a header validity bit and a payload.  *)
+(* WF abstracts the current C validator; byte arithmetic belongs to CBMC.  *)
+(* Fix* vary lifecycle and PMP behavior, not the version of the validator. *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
-    Harts, EIDs, Data, Zero, Meta,
+    Harts, EIDs, UIDs, Shapes,
     NSlots,             \* ADM_SLOT_MAX (abstracted)
     Unused,             \* ADM_UID_UNUSED
     FixValidateFail,    \* #1  destroy the enclave when validation fails
@@ -81,10 +79,8 @@ CONSTANTS
     FixStopping         \* #13 STOPPING until context_switch_to_host is done:
                         \*     no resume / destroy in between
 
-ASSUME /\ Zero \in Data
-       /\ Meta \subseteq Data \ {Zero}
-       /\ NSlots \in Nat \ {0}
-       /\ Unused \notin Meta
+ASSUME /\ NSlots \in Nat \ {0}
+       /\ UIDs # {} /\ Shapes # {}
        /\ RestoreAt \in {"init_resend", "init", "started"}
        /\ Resend \in {"state", "mask", "atomic"}
 
@@ -112,8 +108,8 @@ Perm     == {"NONE", "R", "RW"}
 EntryV   == Perm \cup {"UNSET"}
 ShareV   == {"NONE", "RONLY", "RW", "BAD"}
 State    == {"INVALID", "ALLOCATED", "FRESH", "RUNNING", "STOPPED", "DESTROYING"}
-Op       == {"none", "create_done", "run", "resume_revoke", "resume_validate",
-             "stop_switch", "stop_done", "d_zero", "d_unset", "d_reset", "gset"}
+Op       == {"none", "create_done", "c_free", "run", "resume_revoke", "resume_validate",
+             "stop_switch", "stop_done", "d_zero", "d_unset", "d_reset", "gmask", "gset"}
 StopKind == {"none", "share_none", "share_ro", "share_rw", "invol", "exit"}
 
 Host   == <<"HOST", "">>
@@ -128,14 +124,31 @@ HostPerm(s) == CASE s = "RONLY" -> "R"
 PermRank(p) == CASE p = "NONE" -> 0 [] p = "R" -> 1 [] p = "RW" -> 2
 PermLeq(p, q) == PermRank(p) <= PermRank(q)
 
-\* Metadata supplied to stop_enclave_with_share: a list of `count`
-\* entries (count <= ADM_SLOT_MAX; larger counts are rejected before
-\* anything is touched).  A NULL pointer is a separate argument below.
-Prov == UNION {[1..n -> Meta] : n \in 0..NSlots}
-Range(p) == {p[i] : i \in DOMAIN p}
+\* A shape abstracts the type, offset and size constraints for one UID.
+Meta == [uid : UIDs, shape : Shapes]
+ASSUME Unused \notin Meta
+SlotValues == Meta \cup {Unused}
+Prov == UNION {[1..n -> SlotValues] : n \in 0..NSlots}
+Padded(p) == [i \in Slot |-> IF i \in DOMAIN p THEN p[i] ELSE Unused]
+NoSlots == Padded(<<>>)
+Active(m) == {i \in DOMAIN m : m[i] # Unused}
+Descriptors(m) == {m[i] : i \in Active(m)}
+RegionUIDs(rs) == {r.uid : r \in rs}
 
-NoSlots == [i \in Slot |-> Unused]
-Used(sl) == {sl[i] : i \in {j \in Slot : sl[j] # Unused}}
+\* Distinct payloads may have the same layout. Zero is the all-zero image
+\* (invalid free-list header); a correctly initialized empty ADM is valid.
+Layouts == {rs \in SUBSET Meta : Cardinality(rs) <= NSlots
+                                /\ Cardinality(RegionUIDs(rs)) = Cardinality(rs)}
+Zero == [headerOK |-> FALSE, regions |-> {}, payload |-> 0]
+Data == [headerOK : {TRUE}, regions : Layouts, payload : {0, 1}]
+        \cup [headerOK : {FALSE}, regions : {{}}, payload : {0, 1}]
+
+\* Count used slots before discarding order: duplicate UIDs must fail even
+\* when two slots contain exactly the same descriptor.
+WF(d, m) ==
+    /\ d.headerOK
+    /\ d.regions = Descriptors(m)
+    /\ Cardinality(Active(m)) = Cardinality(RegionUIDs(d.regions))
 
 \* Copy of the first `count` entries (NULL: none); the rest keep their old
 \* values, or are cleared (FixStaleMeta).
@@ -144,7 +157,7 @@ Overwrite(sl, p) ==
                     ELSE IF FixStaleMeta THEN Unused ELSE sl[i]]
 
 \* validate_adm_regions, abstracted (see the header).
-Valid(e) == mem[e] \in Used(slots[e])
+Valid(e) == WF(mem[e], slots[e])
 
 \* STARTED: running S-mode code.  STARTING: STARTED for OpenSBI but still
 \* in M-mode before the jump to S-mode.  PENDING / RESUMING: START_PENDING
@@ -178,7 +191,7 @@ GSet == [e : EIDs, v : EntryV, r1 : SUBSET Harts, todo : SUBSET Harts,
          wait : SUBSET Harts, k : Op]
 
 \* The operation hart h is in (the caller's next step during a global set).
-OpK(h) == IF op[h] = "gset" THEN gs[h].k ELSE op[h]
+OpK(h) == IF op[h] \in {"gmask", "gset"} THEN gs[h].k ELSE op[h]
 
 \* Hart x processes an IPI now: it runs S/U-mode code, sleeps, or waits in
 \* sbi_tlb_request itself (which serves incoming requests).
@@ -186,7 +199,8 @@ CanTake(x) == InMask(x) /\ (~InSm(x) \/ op[x] = "gset")
 
 \* Hart h calls pmp_set_global(e, v) (v = "UNSET": pmp_unset_global) and
 \* continues with k.  row: e's entries before the call.  The value is
-\* recorded, the mask is read and the caller's own entry is set.
+\* recorded before OpenSBI samples the mask. Only the comparison mode
+\* "atomic" applies all entries in this step.
 GBegin(h, e, v, k, row) ==
     /\ rec' = [rec EXCEPT ![e] = v]
     /\ IF Resend = "atomic"
@@ -194,18 +208,31 @@ GBegin(h, e, v, k, row) ==
                             [x \in Harts |-> IF Reached(x) THEN v ELSE row[x]]]
             /\ op'    = [op EXCEPT ![h] = k]
             /\ UNCHANGED gs
-       ELSE LET M == {x \in Harts : InMask(x)} IN
-            /\ entry' = [entry EXCEPT ![e] = [row EXCEPT ![h] = v]]
-            /\ op'    = [op EXCEPT ![h] = "gset"]
-            /\ gs'    = [gs EXCEPT ![h] =
-                   [e |-> e, v |-> v, r1 |-> M \ {h},
-                    todo |-> IF ~Resending THEN {}
-                             ELSE IF Resend = "mask" THEN Harts \ (M \cup {h})
-                             ELSE Harts \ {h},
+       ELSE /\ entry' = [entry EXCEPT ![e] = row]
+            /\ op' = [op EXCEPT ![h] = "gmask"]
+            /\ gs' = [gs EXCEPT ![h] =
+                   [e |-> e, v |-> v, r1 |-> {}, todo |-> Harts,
                     wait |-> {}, k |-> k]]
 
 GOnly == UNCHANGED <<state, nthread, share, slots, ctx, hsm, rec, mem,
                      sentMeta, dead, lastStop, snap>>
+
+\* During the scan, todo is the unread part of the mask and r1 accumulates
+\* the sampled bits. Each hart is sampled once, in an arbitrary order.
+GSample(h, x) ==
+    /\ op[h] = "gmask" /\ x \in gs[h].todo
+    /\ gs' = [gs EXCEPT ![h].todo = @ \ {x},
+                        ![h].r1 = IF InMask(x) THEN @ \cup {x} ELSE @]
+    /\ GOnly /\ UNCHANGED <<op, entry>>
+
+GMaskDone(h) ==
+    /\ op[h] = "gmask" /\ gs[h].todo = {}
+    /\ op' = [op EXCEPT ![h] = "gset"]
+    /\ gs' = [gs EXCEPT ![h].todo =
+                    IF ~Resending THEN {}
+                    ELSE IF Resend = "mask" THEN Harts \ (gs[h].r1 \cup {h})
+                    ELSE Harts \ {h}]
+    /\ GOnly /\ UNCHANGED entry
 
 \* The round: hart x of the mask applies the update.  A hart that left the
 \* mask meanwhile (stopped) does not; it reads the record when it restarts.
@@ -246,7 +273,7 @@ TypeOK ==
     /\ state    \in [EIDs -> State]
     /\ nthread  \in [EIDs -> {0, 1}]
     /\ share    \in [EIDs -> ShareV]
-    /\ slots    \in [EIDs -> [Slot -> Meta \cup {Unused}]]
+    /\ slots    \in [EIDs -> [Slot -> SlotValues]]
     /\ ctx      \in [Harts -> Ctx]
     /\ op       \in [Harts -> Op]
     /\ hsm      \in [Harts -> HsmState]
@@ -254,7 +281,7 @@ TypeOK ==
     /\ gs       \in [Harts -> GSet \cup {NoG}]
     /\ entry    \in [EIDs -> [Harts -> EntryV]]
     /\ mem      \in [EIDs -> Data]
-    /\ sentMeta \in [EIDs -> SUBSET Meta]
+    /\ sentMeta \in [EIDs -> Prov]
     /\ dead     \in [EIDs -> BOOLEAN]
     /\ lastStop \in [EIDs -> StopKind]
     /\ snap     \in [EIDs -> Data]
@@ -271,7 +298,7 @@ Init ==
     /\ rec      = [e \in EIDs |-> "UNSET"]
     /\ gs       = [h \in Harts |-> NoG]
     /\ mem      = [e \in EIDs |-> Zero]
-    /\ sentMeta = [e \in EIDs |-> {}]
+    /\ sentMeta = [e \in EIDs |-> <<>>]
     /\ dead     = [e \in EIDs |-> FALSE]
     /\ lastStop = [e \in EIDs |-> "none"]
     /\ snap     = [e \in EIDs |-> Zero]
@@ -284,8 +311,7 @@ Stopping(e) == \E h \in Harts : ctx[h] = Sm(e) /\ OpK(h) \in {"stop_switch", "st
 -----------------------------------------------------------------------------
 (* create_enclave: the regions are created and pmp_set_global(adm_region,  *)
 (* PMP_NO_PERM) is called while the enclave is ALLOCATED; it is FRESH once *)
-(* the call has returned.  The initial type_info is measured; here it is   *)
-(* one entry m0.                                                           *)
+(* the call has returned. m0 supplies the initial metadata slots.          *)
 
 Create(h, e, d, m0) ==
     /\ HostReady(h)
@@ -293,12 +319,12 @@ Create(h, e, d, m0) ==
     /\ state'    = [state EXCEPT ![e] = "ALLOCATED"]
     /\ nthread'  = [nthread EXCEPT ![e] = 0]
     /\ share'    = [share EXCEPT ![e] = "RW"]
-    /\ slots'    = [slots EXCEPT ![e] = [i \in Slot |-> IF i = 1 THEN m0 ELSE Unused]]
+    /\ slots'    = [slots EXCEPT ![e] = m0]
     /\ ctx'      = [ctx EXCEPT ![h] = Sm(e)]
     \* a new region: no hart has an entry for it yet
     /\ GBegin(h, e, "NONE", "create_done", [x \in Harts |-> "UNSET"])
     /\ mem'      = [mem EXCEPT ![e] = d]
-    /\ sentMeta' = [sentMeta EXCEPT ![e] = {m0}]
+    /\ sentMeta' = [sentMeta EXCEPT ![e] = m0]
     /\ dead'     = [dead EXCEPT ![e] = FALSE]
     /\ lastStop' = [lastStop EXCEPT ![e] = "none"]
     /\ UNCHANGED <<hsm, snap>>
@@ -310,6 +336,27 @@ CreateDone(h, e) ==
     /\ op'    = [op EXCEPT ![h] = "none"]
     /\ UNCHANGED <<nthread, share, slots, hsm, entry, rec, gs, mem,
                    sentMeta, dead, lastStop, snap>>
+
+\* platform_create_enclave or validate_and_hash_enclave fails after the
+\* pmp_set_global: clear_enclave_metadata, then pmp_unset_global(adm_region)
+\* (the region goes back to the host, as in DestroyUnset).  The SM has not
+\* zeroed the ADM: its contents are what the host loaded.
+CreateFail(h, e) ==
+    /\ ctx[h] = Sm(e) /\ op[h] = "create_done"
+    /\ share'    = [share EXCEPT ![e] = "NONE"]
+    /\ slots'    = [slots EXCEPT ![e] = NoSlots]
+    /\ GBegin(h, e, "UNSET", "c_free", entry[e])
+    /\ UNCHANGED <<state, nthread, ctx, hsm, mem, sentMeta, dead, lastStop, snap>>
+
+\* pmp_region_free_atomic and encl_free_eid.
+CreateFree(h, e) ==
+    /\ ctx[h] = Sm(e) /\ op[h] = "c_free"
+    /\ state'    = [state EXCEPT ![e] = "INVALID"]
+    /\ ctx'      = [ctx EXCEPT ![h] = Host]
+    /\ op'       = [op EXCEPT ![h] = "none"]
+    /\ sentMeta' = [sentMeta EXCEPT ![e] = <<>>]
+    /\ UNCHANGED <<nthread, share, slots, hsm, entry, rec, gs, mem,
+                   dead, lastStop, snap>>
 
 -----------------------------------------------------------------------------
 (* run_enclave / resume_enclave                                            *)
@@ -503,7 +550,7 @@ StopShare(h, e, s, isNull, p) ==
               /\ share'    = [share EXCEPT ![e] = s]
               /\ ToSwitch(h, e)
               /\ StopGhosts(e, s, Kind(s))
-              /\ sentMeta' = IF s = "RW" THEN [sentMeta EXCEPT ![e] = Range(p)]
+              /\ sentMeta' = IF s = "RW" THEN [sentMeta EXCEPT ![e] = p]
                              ELSE sentMeta
               /\ UNCHANGED entry
     /\ UNCHANGED <<hsm, mem, dead>>
@@ -548,13 +595,14 @@ DestroyReset(h, e) ==
     /\ slots'    = [slots EXCEPT ![e] = NoSlots]
     /\ ctx'      = [ctx EXCEPT ![h] = Host]
     /\ op'       = [op EXCEPT ![h] = "none"]
-    /\ sentMeta' = [sentMeta EXCEPT ![e] = {}]
+    /\ sentMeta' = [sentMeta EXCEPT ![e] = <<>>]
     /\ lastStop' = [lastStop EXCEPT ![e] = "none"]
     /\ UNCHANGED <<hsm, entry, mem, dead, snap>>
 
 -----------------------------------------------------------------------------
 (* HSM.  hart_stop and hart_suspend are issued by the host on the hart     *)
-(* itself; hart_start by any started host hart.  A restarted hart goes     *)
+(* itself; hart_start by any started host hart.  The SM refuses HSM calls  *)
+(* from an enclave (sbi_trap_hack.c).  A restarted hart goes               *)
 (* through OpenSBI warm boot (init_warm_startup -> final_init ->           *)
 (* sm_init(false) -> pmp_init), which programs only the SM and OS regions; *)
 (* a hart woken from non-retentive suspend goes through init_warm_resume,  *)
@@ -652,8 +700,8 @@ AdvWrite(h, e, d) ==
 
 Next ==
     \/ \E h \in Harts, e \in EIDs :
-        \/ \E d \in Data, m0 \in Meta : Create(h, e, d, m0)
-        \/ CreateDone(h, e)
+        \/ \E d \in Data, m0 \in [Slot -> SlotValues] : Create(h, e, d, m0)
+        \/ CreateDone(h, e) \/ CreateFail(h, e) \/ CreateFree(h, e)
         \/ (RunBegin(h, e) \/ RunValidate(h, e)) /\ UNCHANGED <<rec, gs>>
         \/ (ResumeBegin(h, e) \/ ResumeValidate(h, e)) /\ UNCHANGED <<rec, gs>>
         \/ ResumeRevoke(h, e)
@@ -667,9 +715,9 @@ Next ==
         \/ DestroyUnset(h, e)
         \/ (\E d \in Data : EncWrite(h, e, d) \/ AdvWrite(h, e, d))
               /\ UNCHANGED <<rec, gs>>
-    \/ \E h, x \in Harts : GDeliver(h, x) \/ GLook(h, x) \/ GSend(h, x)
+    \/ \E h, x \in Harts : GSample(h, x) \/ GDeliver(h, x) \/ GLook(h, x) \/ GSend(h, x)
     \/ \E h \in Harts :
-        \/ GDone(h)
+        \/ GMaskDone(h) \/ GDone(h)
         \/ HartStop(h) \/ HartStart(h) \/ HartInit(h) \/ HartStarted(h)
         \/ HartSuspend(h) \/ HartWakeRet(h) \/ HartWakeNonRet(h)
         \/ HartResumed(h) \/ HartEnterS(h)
@@ -678,13 +726,13 @@ Spec == Init /\ [][Next]_vars
 
 -----------------------------------------------------------------------------
 (* Properties of MODEL.typ Section 7, restated on the implementation       *)
-(* variables.  Names and meaning follow ADM.tla; pmp[e][h] is replaced by  *)
-(* the effective permission Eff(e, h).                                     *)
+(* variables. Eff(e, h) is the effective permission; Entering filters     *)
+(* SM operations to run and resume.                                        *)
 
 \* The enclave holds its ADM region: from creation until a destroyer
 \* unsets the entry (the two last destroy steps correspond to the atomic
-\* DestroyFree of ADM.tla).
-Released(e) == \E h \in Harts : ctx[h] = Sm(e) /\ OpK(h) = "d_reset"
+\* DestroyFree of ADM.tla), or a failed create unsets it.
+Released(e) == \E h \in Harts : ctx[h] = Sm(e) /\ OpK(h) \in {"d_reset", "c_free"}
 Exists(e) == state[e] # "INVALID" /\ ~Released(e)
 Validating(h, e) == ctx[h] = Sm(e) /\ op[h] \in {"run", "resume_validate"}
 Entering(h, e) == ctx[h] = Sm(e) /\ OpK(h) \in {"run", "resume_revoke", "resume_validate"}
@@ -697,14 +745,16 @@ KeepKinds == {"share_none", "share_ro", "invol", "exit"}
 
 L1_RunnerConsistent ==
     \A e \in EIDs :
-        Cardinality({h \in Harts : ctx[h] = Enc(e) \/ Entering(h, e)}) <= 1
+        LET runners == {h \in Harts : ctx[h] = Enc(e) \/ Entering(h, e)} IN
+        /\ Cardinality(runners) <= 1
+        /\ (runners # {} => (state[e] = "RUNNING" /\ nthread[e] = 1))
 
 L2_InitialProtection ==
     \A e \in EIDs : state[e] = "FRESH" => \A h \in Harts : Eff(e, h) = "NONE"
 
 L3_NoAccessDuringValidation ==
     \A e \in EIDs, h \in Harts :
-        (Validating(h, e) /\ share[e] = "RW") => \A h2 \in Harts : Eff(e, h2) = "NONE"
+        Validating(h, e) => \A h2 \in Harts : Eff(e, h2) = "NONE"
 
 L4_ExclusiveWhileRunning ==
     \A e \in EIDs, h \in Harts :
@@ -731,8 +781,8 @@ L8_PendingValidation ==
          /\ lastStop[e] \notin KeepKinds) => share[e] = "RW"
 
 L9_FreshMetadata ==
-    \A e \in EIDs, h \in Harts :
-        (Validating(h, e) /\ share[e] = "RW") => Used(slots[e]) = sentMeta[e]
+    \A e \in EIDs :
+        (Exists(e) /\ share[e] = "RW") => slots[e] = Padded(sentMeta[e])
 
 L10_ContentsPreserved ==
     \A e \in EIDs :
@@ -759,8 +809,8 @@ E2_Integrity ==
     [][\A e \in EIDs, h \in Harts :
           (ctx[h] # Enc(e) /\ ctx'[h] = Enc(e)) =>
               /\ mem'[e] = mem[e]
-              /\ \/ lastStop[e] \in KeepKinds /\ mem[e] = snap[e]
-                 \/ mem[e] \in sentMeta[e]]_vars
+              /\ IF lastStop[e] \in KeepKinds THEN mem[e] = snap[e]
+                                            ELSE WF(mem[e], sentMeta[e])]_vars
 
 (* Other properties (Section 7.5) *)
 
@@ -769,7 +819,7 @@ X2_IsolatedWhenNotShared ==
         (Exists(e) /\ HostPerm(share[e]) = "NONE" /\ Eff(e, h) # "NONE")
             => ctx[h] = Enc(e)
 
-\* Design form: an enclave that failed validation is destroyed.
+\* Safety after failed validation: destruction has begun or finished.
 X3_FailClosed ==
     \A e \in EIDs :
         dead[e] =>
@@ -797,6 +847,65 @@ Reach_RunsWhileHartStopped ==
 Reach_ValidationFails ==
     ~ \E e \in EIDs : dead[e]
 
+\* Observe the validation transition itself: later writes in ENC and
+\* zeroing in DESTROYING must not count as the contents at validation.
+Enters(h, e) == Validating(h, e) /\ ctx'[h] = Enc(e)
+Rejects(h, e) == Validating(h, e) /\ ~dead[e] /\ dead'[e]
+
+Reach_EmptyInitialEntry ==
+    [][~(\E h \in Harts, e \in EIDs :
+        Enters(h, e) /\ op[h] = "run" /\ Active(sentMeta[e]) = {}
+        /\ mem[e].headerOK /\ mem[e].regions = {})]_vars
+
+Reach_EmptyRWResume ==
+    [][~(\E h \in Harts, e \in EIDs :
+        Enters(h, e) /\ lastStop[e] = "share_rw" /\ sentMeta[e] = <<>>
+        /\ mem[e].headerOK /\ mem[e].regions = {})]_vars
+
+Reach_ZeroRejectedWithEmptyMeta ==
+    [][~(\E h \in Harts, e \in EIDs :
+        Rejects(h, e) /\ Active(sentMeta[e]) = {} /\ mem[e] = Zero)]_vars
+
+Reach_TwoRegionsAccepted ==
+    [][~(\E h \in Harts, e \in EIDs :
+        Enters(h, e) /\ lastStop[e] = "share_rw"
+        /\ Cardinality(mem[e].regions) = 2 /\ WF(mem[e], sentMeta[e]))]_vars
+
+Reach_PartialMatchRejected ==
+    [][~(\E h \in Harts, e \in EIDs :
+        LET expected == Descriptors(sentMeta[e]) IN
+        /\ Rejects(h, e) /\ lastStop[e] = "share_rw" /\ mem[e].headerOK
+        /\ Cardinality(RegionUIDs(expected)) = 2
+        /\ RegionUIDs(mem[e].regions) = RegionUIDs(expected)
+        /\ Cardinality(mem[e].regions \cap expected) = 1)]_vars
+
+Reach_DuplicateUIDRejected ==
+    [][~(\E h \in Harts, e \in EIDs :
+        /\ Rejects(h, e) /\ mem[e].headerOK
+        /\ Cardinality(Active(sentMeta[e])) = 2
+        /\ Descriptors(sentMeta[e]) = mem[e].regions
+        /\ Cardinality(mem[e].regions) = 1)]_vars
+
+Reach_ShapeMismatchRejected ==
+    [][~(\E h \in Harts, e \in EIDs :
+        LET expected == Descriptors(sentMeta[e]) IN
+        /\ Rejects(h, e) /\ mem[e].headerOK
+        /\ Cardinality(Active(sentMeta[e])) = 1
+        /\ RegionUIDs(mem[e].regions) = RegionUIDs(expected)
+        /\ mem[e].regions # expected)]_vars
+
+Reach_ReadOnlyResume ==
+    [][~(\E h \in Harts, e \in EIDs :
+        Enters(h, e) /\ lastStop[e] = "share_ro" /\ mem[e] = snap[e]
+        /\ \A x \in Harts : Eff(e, x) = "NONE")]_vars
+
+\* Same descriptors and a different payload after a writable share.
+Reach_ChangedPayloadAccepted ==
+    [][~(\E h \in Harts, e \in EIDs :
+        Enters(h, e) /\ lastStop[e] = "share_rw" /\ WF(mem[e], sentMeta[e])
+        /\ snap[e].headerOK /\ snap[e].regions = mem[e].regions /\ mem[e].regions # {}
+        /\ snap[e].payload # mem[e].payload)]_vars
+
 \* A hart is restarting while the ADM is shared with the host.
 Reach_RestartWhileShared ==
     ~ \E e \in EIDs, h \in Harts : hsm[h] = "PENDING_R" /\ rec[e] = "RW"
@@ -808,5 +917,9 @@ Reach_StopSwitchPending ==
 \* A pmp_set_global waits for a restarting hart, with a revocation to send.
 Reach_ResendWaits ==
     ~ \E h \in Harts : op[h] = "gset" /\ gs[h].wait # {} /\ gs[h].v = "NONE"
+
+\* A failed create has unset the ADM entry on every hart it reached.
+Reach_CreateFails ==
+    ~ \E h \in Harts : op[h] = "c_free"
 
 =============================================================================
