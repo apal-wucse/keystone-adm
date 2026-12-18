@@ -6,7 +6,7 @@
 This document formalizes, as a state transition system, the design in Chapter 3 of the dissertation, "Efficient Large-Scale Data Transfer Approach over the Trust Boundary". It does not depend on any particular verification tool. Machine-readable specifications (TLA+ and others) are to be written separately, with this document as the source of truth.
 
 - Sections 1–7 describe the *design model as stated in the dissertation*.
-- Section 8 lists the places where the implementation (`sm/src/`) departs from this model. These are candidates found by reading the code; the effect of six of them was checked with the implementation model of Section 10.3. None has been confirmed on hardware.
+- Section 8 lists the places where the implementation (`sm/src/`) departs from this model. These are candidates found by reading the code; the effect of seven of them was checked with the implementation model of Section 10.3. \#17 and \#18 were found by comparing the transitions of the implementation model with the code. None has been confirmed on hardware.
 
 Japanese version: `MODEL.typ` (PDF: `MODEL.pdf`). The content is the same; section numbers and IDs are shared.
 
@@ -414,7 +414,7 @@ The following properties are not used to derive E1 and E2. They are not proved f
   table.header([*ID*], [*Claim*], [*Formal statement*], [*Relation*]),
   [X1], [The ADM never gets execute permission], [The ADM PMP entry of every hart always has X = 0. In the model, the range of the permissions has no X], [R9],
   [X2], [When the ADM is not shared, no other enclave can access it], [`share[e] = NONE ∧ pmp[h][e] ≠ NONE ⇒ ctx[h] = ENC(e)`], [A consequence of L5],
-  [X3], [An enclave that fails validation is destroyed and never executed again], [For an e that failed validation, `state[e] ∈ {DESTROYING, INVALID} ∧ ∀h: ctx[h] ≠ ENC(e)` (until Create is called again with the same ID). The weaker form states the second part only], [R5],
+  [X3], [After validation failure the enclave is being destroyed or has been released, and cannot execute], [For an e that failed validation, `state[e] ∈ {DESTROYING, INVALID} ∧ ∀h: ctx[h] ≠ ENC(e)` (until Create reuses the ID). The weaker form states the second part only], [R5],
   [X4], [At most one hart destroys a given enclave], [At most one hart is in the middle of destroying e], [R7],
 )
 
@@ -437,7 +437,7 @@ The names of the properties in TLA+ (`verif/tla/`) and Rocq (`verif/rocq/`) begi
   [K1], [C1], [`K1_RegionsDisjoint` (`ADMRegions`)],
   [K2], [C2], [`K2_SMNotShadowed` (`ADMRegions`)],
   [K3], [C3], [— (`pmp_regions.c` with CBMC)],
-  [K4], [C5], [— (`pmp_regions.c` with CBMC)],
+  [K4], [C5], [— (`pmp_regions.c` and `TABLE` of `h8.c` with CBMC)],
   [K5], [D1], [— (placed as guards of the transitions)],
   [K6], [D4], [— (the implementation model checks without assuming it)],
   [L1], [D2(a), D2(d)], [`L1_RunnerConsistent`],
@@ -466,9 +466,9 @@ The following properties of the earlier versions are gone. A6 and B3 remain in t
 
 = 8. Differences between the Dissertation and the Implementation
 
-These are candidates found by code reading. For \#1, \#5, \#6, \#7, \#11, \#12 and \#13, the effect on the properties of Section 7 was checked with the implementation model of Section 10.3. The others are outside the scope of the model or are handled at the code level. \#2–\#4 and \#16 are problems of the sample validation function and the enclave-side library; they do not break the guarantees of the mechanism of the SM (the properties of Sections 7.3–7.5).
+These are candidates found by code reading. For \#1, \#5, \#6, \#7, \#11, \#12 and \#13, the effect on the properties of Section 7 was checked with the implementation model of Section 10.3. \#17 and \#18 were found by comparing the transitions of the implementation model with the code (Section 10.3). The others are outside the scope of the model or are handled at the code level. \#2–\#4 and \#16 are problems of the sample validation function and the enclave-side library; they do not break the guarantees of the mechanism of the SM (the properties of Sections 7.3–7.5).
 
-\#1–\#7 and \#11–\#16 have been fixed (in `sm/src/`, except the library and the runtime of \#16). For \#16, W10–W12 are added to WF and checked by the SM (`adm.c`), and the library and the runtime are corrected (`sdk/src/edge/adm.c`, `runtime/call/syscall.c`). Removing a region no longer moves the other regions. For \#15, both buffers are checked to be inside the EPM of the calling enclave, and the identifier is limited to 1024 bytes (`enclave.c`). \#14 is fixed in `pmp.c` after the CBMC check of Section 10.4. \#2–\#4 are fixed in `adm.c` after the CBMC check of Section 10.4. \#1 and \#5 are fixed as `FixValidateFail` and `FixStaleMeta` of Section 10.3 (`enclave.c`). For \#6, \#11 and \#12, `stop_enclave_with_share` checks its arguments and the state first, and the guard of `destroy_enclave` is limited to FRESH / STOPPED. \#7 and \#13 are fixed as `FixHartRestart` (`init_resend`), `FixNonRetSuspend` and `FixStopping` of Section 10.3 (`pmp.c`, `ipi.c`, `sm.c`, `enclave.c`). The re-send of \#7 was corrected after its first version turned out to leave a race (Section 10.3). The "Implementation" column of the table describes the code before the fix.
+\#1–\#7 and \#11–\#18 have been fixed (in `sm/src/`, except the library and the runtime of \#16). For \#17, the failure path also clears the entry of the enclave table before releasing the eid (`clear_enclave_metadata` in `enclave.c`, shared with destroy). For \#18, the trap handler for enclaves does not pass a call of the HSM extension to OpenSBI and returns `SBI_ERR_DENIED` (`sbi_trap_hack.c`). For \#16, W10–W12 are added to WF and checked by the SM (`adm.c`), and the library and the runtime are corrected (`sdk/src/edge/adm.c`, `runtime/call/syscall.c`). Removing a region no longer moves the other regions. For \#15, both buffers are checked to be inside the EPM of the calling enclave, and the identifier is limited to 1024 bytes (`enclave.c`). \#14 is fixed in `pmp.c` after the CBMC check of Section 10.4. \#2–\#4 are fixed in `adm.c` after the CBMC check of Section 10.4. \#1 and \#5 are fixed as `FixValidateFail` and `FixStaleMeta` of Section 10.3 (`enclave.c`). For \#6, \#11 and \#12, `stop_enclave_with_share` checks its arguments and the state first, and the guard of `destroy_enclave` is limited to FRESH / STOPPED. \#7 and \#13 are fixed as `FixHartRestart` (`init_resend`), `FixNonRetSuspend` and `FixStopping` of Section 10.3 (`pmp.c`, `ipi.c`, `sm.c`, `enclave.c`). The re-send of \#7 was corrected after its first version turned out to leave a race (Section 10.3). The "Implementation" column of the table describes the code before the fix.
 
 #table(
   columns: (1fr, 3fr, 6fr, 8fr, 7fr),
@@ -489,6 +489,8 @@ These are candidates found by code reading. For \#1, \#5, \#6, \#7, \#11, \#12 a
   [14], [K2, K3], [The entries of the ADM and the EPM lie between the SM and OS entries and are shared with no other region], [A UTM (`PMP_PRI_BOTTOM`) shares the lowest-priority register with the OS region. Freeing a UTM clears that bit of `reg_bitmap`, so once `PMP_PRI_ANY` allocations (EPM, ADM) have used up registers 1–6, the next one receives the lowest-priority register. The entry of that region is overwritten by the OS region (all memory, all permissions) on every switch to the host. The host only needs to create and destroy enclaves (found with CBMC; inherited from the original Keystone)], [`pmp.c` `get_free_reg_idx`, `get_conseq_free_reg_idx`, `pmp_region_free_atomic`],
   [15], [H8 (premise of E1, E2)], [The SM reads and writes only memory the caller can access], [`get_sealing_key` uses the two physical addresses passed by the enclave (where the key is written, where the identifier is read) in M-mode as they are, without a range check. The identifier length is unbounded as well, and is the size of a variable-length array on the SM stack. A malicious enclave can overwrite any physical address with the key and its signature (192 bytes). By having one byte read as the identifier and comparing the derived key with the keys of its own 256 candidates, it can also read any physical address (the EPM and ADM of other enclaves, the private key of the SM). Found by code reading; inherited from the original Keystone. The write outside the EPM was confirmed on QEMU with the UTM as the destination (Section 10.5); the read was not run], [`enclave.c` `get_sealing_key`, `sm.c` `sm_derive_sealing_key`],
   [16], [V2],[An ADM that passes validation is safe to use with the enclave-side library], [Validation (W1–W9) constrains neither the position of a region header relative to its data, nor the order of the regions, nor `free_list`. The library trusts all three. If the host rewrites them during a writable share, the ADM still passes validation, and adding or removing a region after the resume writes outside the ADM (the size computations of `adm_setup_new_hdr` and `adm_remove_region` wrap around). The runtime removes and adds a region for every delegated syscall. The library itself was also wrong: `adm_remove_region` does not update `offset` in the headers of the later regions when it removes a region other than the last, so that without any action by the host the data is misplaced and the next validation fails; `adm_reset` writes an address, not an offset, to `free_list` (found by code reading; the removal error was confirmed with a unit test and on QEMU). `adm_gen_type_info` and the runtime put the size in bytes, not the number of elements, into the metadata of a static-length array (found by the CBMC check)], [`sdk/src/edge/adm.c`, `runtime/call/syscall.c`, `sm/src/adm.c` `validate_adm_regions`],
+  [17], [K4], [When Create fails, every variable is as before the call], [The failure path of `create_enclave` frees the PMP regions and releases the eid, but does not undo what it wrote to the enclave table: the region types and the ADM settings (`regions[]`, `adm_default_protection`, `type_info`). `regions[2]` and the ADM settings are written only for an enclave with an ADM. The next enclave without an ADM created on the same eid therefore finds the old values, and the SM treats a freed PMP region as the ADM of that enclave (found by comparing the implementation model with the code. The failure path of the original Keystone does not undo the table either, but every create rewrites the same `regions[0]` and `regions[1]`, so no old value is used)], [`enclave.c` `create_enclave`],
+  [18], [Scope (a premise of the model of Section 10.3)], [The host stops, starts and suspends harts], [An ecall in enclave context goes to the dispatcher of OpenSBI also for extensions other than Keystone's. If an enclave stops its own hart with hart_stop of HSM, the per-hart context of the SM (`cpus[]`) stays that of the enclave, and the enclave stays RUNNING. Once the host restarts that hart, the SBI calls from that hart are treated as calls from that enclave. Only the enclave itself (its runtime) can make this call, and we expect the effect to stay within that enclave, but this has not been checked (found by comparing the implementation model with the code. It comes from the original Keystone)], [`sbi_trap_hack.c` `sbi_trap_handler_keystone_enclave`, `cpu.c`],
 )
 
 = 9. Correspondence between the Model and the Implementation
@@ -496,7 +498,7 @@ These are candidates found by code reading. For \#1, \#5, \#6, \#7, \#11, \#12 a
 #table(
   columns: (11fr, 12fr, 6fr),
   table.header([*Model transition*], [*Implementation function*], [*File*]),
-  [Create], [`create_enclave`, `is_create_args_valid`], [`sm/src/enclave.c`],
+  [Create], [`create_enclave`, `is_create_args_valid` (on failure, `clear_enclave_metadata` undoes the table)], [`sm/src/enclave.c`],
   [RunBegin, ValidatePass / ValidateFail (first run)], [`run_enclave`], [`sm/src/enclave.c`],
   [ResumeBegin, RevokeStep, RevokeDone, ValidatePass / ValidateFail], [`resume_enclave` (revocation is `pmp_set_global(rid, PMP_NO_PERM)`)], [`sm/src/enclave.c`],
   [Enter], [`context_switch_to_enclave`], [`sm/src/enclave.c`],
@@ -512,6 +514,7 @@ These are candidates found by code reading. For \#1, \#5, \#6, \#7, \#11, \#12 a
   [Region overlap check (K1)], [`detect_region_overlap`, `pmp_region_init`], [`sm/src/pmp.c`],
   [TOR / NAPOT selection and placement (K2, K3, flexibility of region allocation)], [`pmp_region_init`, `tor_region_init`, `napot_region_init`], [`sm/src/pmp.c`],
   [Caller restriction (K5)], [`sbi_ecall_keystone_enclave_handler` (`cpu_is_enclave_context`)], [`sm/src/sm-sbi-opensbi.c`],
+  [HSM operations on harts (implementation model; the host only)], [HSM of OpenSBI 1.1. `sbi_trap_handler_keystone_enclave` refuses calls in enclave context], [`sm/src/sbi_trap_hack.c`, `sm/src/sm.c`],
   [`state[e]`], [`enclaves[eid].state` (the implementation's `ALLOCATED` is an intermediate state between ID allocation and completion of create; it does not appear in the design model, where Create is atomic; the implementation model has it)], [`sm/src/enclave.h`],
   [`share[e]`, `meta[e]`], [`enclaves[eid].adm_state_info`], [`sm/src/enclave.h`, `sm/src/adm.h`],
 )
@@ -573,15 +576,19 @@ Notes:
 
 == 10.3 Checking the implementation model
 
+`make check-impl` checks both multi-hart configurations and a one-hart configuration with two UIDs and two shapes. Its action witnesses inspect entry and rejection at the validation step. The results are under "Results" in this section.
+
 The specification is in `verif/tla/ADMImpl.tla`. It is a module independent of the design model (`ADM.tla` and the others), which is left unchanged. It follows `enclave.c`, `adm.c`, `ipi.c`, `pmp.c` and `sm.c` in `sm/src/` and OpenSBI 1.1, and splits the transitions where the code drops the lock or crosses harts.
 
 The main points of the model are as follows.
 
 - *PMP*: represented by the ADM entry of each hart (NONE / R / RW / unset). An unset entry falls through to the lowest-priority OS region, which grants everything to the host context and nothing to an enclave context. The properties are stated on this effective permission.
-- *IPI and HSM*: `pmp_set_global` reaches only the interruptible harts. HSM hart_stop / hart_start / hart_suspend are part of the model, which drops K6, an assumption of the design model. The HSM states are refined after the warm boot and resume sequences of OpenSBI 1.1: START_PENDING is split before and after `sm_init(false)`, and the interval between STARTED and the switch to S-mode is a separate state. A hart that is not STARTED, or that is in the SM (M-mode), has no effective permission on the ADM. `pmp_set_global` is split into transitions: the record and the read of the mask, the delivery to each hart of the mask, and the re-send. The HSM states may change in between.
+- *IPI and HSM*. A global update records the permission, samples the interruptible mask one hart at a time, applies the update on the selected harts (including the caller), then handles re-sends. Hart startup and suspension may interleave with these steps. The `atomic` comparison setting combines them in a single transition. Only the host calls HSM (the SM refuses calls from an enclave; Section 8 \#18).
+- *Failed create*. When create fails after `pmp_set_global` (`CreateFail`), it clears the metadata, sends `pmp_unset_global` to every hart, and then releases the eid (`CreateFree`).
 - *Stops*: each of the three stops is split into a transition that changes the state under the lock and a transition that performs `context_switch_to_host` outside the lock (`StopSwitch`). The latter reads `share` as it is at that moment.
-- *Properties*: the properties of Section 7, with the same names and meaning, restated on the effective permission. X3 is checked in its design form (the enclave is destroyed) and in a weaker form (it never executes again).
-- *Fix flags*: a `Fix*` constant per difference of Section 8. All false is the implementation before any fix; all true is the fixed version. \#7 has two flags, and `RestoreAt` selects how it is fixed (next subsection).
+- *ADM validation*. Each abstract image has a header validity bit, a set of UID and shape descriptors, and a payload. A shape represents type, offset and size constraints. The all-zero image has an invalid header. Initial validation and validation after writable sharing use the stored slots. E2 checks the metadata originally supplied by the caller.
+- *Properties*. L1 checks the state, thread count and uniqueness of the hart entering or executing the enclave. L3 covers every validation phase, including the return from a read-only share. L9 compares stored slots against the caller’s metadata throughout an owned writable share. X3 checks safety after failure. Eventual completion of destruction would require a separate progress property.
+- *Fix flags*. The flags select lifecycle and PMP variants. All configurations use the same structural validation predicate. For the hart-restart fix, `RestoreAt` selects where to restore permissions.
 
 #table(
   columns: (3fr, 1fr, 8fr),
@@ -629,7 +636,21 @@ Unless stated otherwise, the configuration has 2 harts and 1 enclave.
 - *Implementation before the fix* (`make impl-original`): every one of the 17 properties has a counterexample.
 - *Current implementation* (`make impl`; every difference fixed, the same configuration as the fixed version): all 17 properties hold.
 - *Before fixing \#1, \#5, \#7 and \#13* (\#6, \#11 and \#12 fixed): L2–L7, L10, E1, E2, X2 have counterexamples due to \#7 and \#13, X3 in its design form due to \#1, and L9 and E2 due to \#5. Fixing \#7 alone leaves the same properties violated through \#13.
-- *Fixed version* (`make check-impl`): every property holds with 3 harts and 1 enclave, and with 2 harts and 2 enclaves (with one kind of data and metadata). The six reachability witnesses (resumption after a writable share, execution while a hart is stopped, validation failure, a hart restart during a writable share, a stop in the middle of its switch, a revocation waiting to be re-sent) are reached.
+- *Fixed version* (`make check-impl`): every property holds in the following three configurations (TLC 2.19).
+
+  #table(
+    columns: (3fr, 2fr, 2fr, 2fr, 2fr),
+    table.header([*Harts, enclaves*], [*UIDs, shapes*], [*Distinct states*], [*Search depth*], [*Time*]),
+    [1, 1], [2, 2], [about 1.59 million], [40], [1 min 52 s],
+    [3, 1], [2, 1], [about 528 million], [86], [5 h 24 min],
+    [2, 2], [1, 1], [about 951 million], [127], [7 h 43 min],
+  )
+
+  The times were measured while other checks were running. TLC tells states apart by 64-bit fingerprints, so a fingerprint collision can make it miss some states. TLC's estimates of that probability (calculated / based on the actual fingerprints) are 0.086 / 0.032 with 3 harts, 0.20 / 0.33 with 2 enclaves, and below 10#super[-5] with 1 hart.
+
+  All 16 reachability witnesses are reached.
+  - Seven state witnesses (2 harts, 1 enclave): resumption after a writable share, execution while a hart is stopped, validation failure, a hart restart during a writable share, a stop in the middle of its switch, a revocation waiting to be re-sent, a failed create.
+  - Nine witnesses on the validation step (1 hart): the first entry with an ADM that has no region, entry after a writable share with empty metadata, rejection of the all-zero ADM, acceptance of an ADM with two regions, rejection of an ADM whose UIDs match but one of whose shapes differs, rejection when the metadata repeats a UID, rejection of a shape mismatch, entry after a read-only share, acceptance of an ADM in which only the payload changed.
 - *Targets of the re-send* (`make impl-resend`; only `Resend` of the fixed version is changed): with `state`, L2–L7, L10, E1, E2, X2 are violated. With `atomic`, all 17 hold and the race is not visible.
 - *Ways to fix \#7* (`make impl-ablation` and `make impl-restart`; only the \#7 part of the fixed version is changed):
 
@@ -650,11 +671,13 @@ Unless stated otherwise, the configuration has 2 harts and 1 enclave.
   [`FixNonRetSuspend`], [\#7], [L2–L7, L10, E1, E2, X2],
   [`FixStopping`], [\#13], [L2–L7, L10, E1, E2, X2],
   [`FixNullRW`], [\#12], [All 17],
-  [`FixDestroyGuard`], [\#11], [All except L9],
+  [`FixDestroyGuard`], [\#11], [All 17],
   [`FixStaleMeta`], [\#5], [L9, E2],
   [`FixValidateFail`], [\#1], [X3 (design form only; the weaker form holds)],
   [`FixShareType`], [\#6], [None],
 )
+
+Without `FixDestroyGuard`, the counterexample to L9 goes through the failure path of create (the transitions added to the model with the fix of \#17): a destroy accepted during a create and the cleanup of the failed create both run on the same eid.
 
 === Main counterexamples
 
@@ -681,8 +704,13 @@ Unless stated otherwise, the configuration has 2 harts and 1 enclave.
 === Caveats
 
 - The counterexamples are counterexamples of the model. The checks on QEMU are in Section 10.5 (\#7 and \#13). The behavior of OpenSBI is based on reading the 1.1 source used by the build.
-- The EPM and the UTM are not modeled. The part of create before the call of `pmp_set_global` is one transition.
-- In `pmp_set_global`, writing the record and reading the mask are one transition. The memory ordering between the two (`pmp_lock` and `mb()`) is an assumption outside the model. The delivery to the harts of the mask is one transition per hart, and a hart that left the mask before the delivery does not apply the update.
+- The transitions of the model were compared one by one with the fixed `sm/src` and with OpenSBI 1.1 (the correspondence is in Section 9). \#17 and \#18, found by this comparison, have been fixed. The differences listed below are either ones in which we judge the model to be wider than the code, or ones the model leaves out. That the model is wider is argued, not checked with TLC.
+- The EPM and the UTM are not modeled. The part of create before the call of `pmp_set_global` is one transition. A failure before that point changes no state (K4). Every enclave of the model has an ADM, and a region belongs to exactly one enclave, so the model cannot tell the code before the fix of \#17 from the code after it. \#17 is checked with CBMC in Section 10.4.
+- The model assumes the ordering provided by `pmp_lock` and `mb()`. Mask sampling and first-round delivery each use an arbitrary hart order. The eligibility check at delivery abstracts OpenSBI’s internal filtering of the sampled mask.
+- `sbi_ipi_send_many` reads the mask again just before sending. The model has no such step. The result differs only for a hart that left the mask and came back between the two reads. In the fixed version, the only way back into the mask is a restart (non-retentive suspend is refused), and a restarted hart programs its entries from the record written before the first read, so the result is the same.
+- A hart running an enclave first stops the enclave when it takes a machine-mode software interrupt (`sbi_trap_hack.c`). It processes the PMP update after returning to the host. The model also includes an update received while the enclave keeps running. The behavior of the code is in the model as the transitions `StopInvoluntary`, `StopSwitch` and `GDeliver`, in this order.
+- STOP_PENDING of hart_stop is merged into the transition to STOPPED. A hart in STOP_PENDING is not in the mask and runs no S-mode code.
+- If the target hart stops after the mask is read, the sender may wait for the synchronization forever: the stopped hart does not process the request, and OpenSBI 1.1 resets the request queue when the hart restarts. The model skips such a delivery and does not represent this wait. It is a matter of progress, not of safety, and only the host itself can cause it.
 - The re-send loop looks at the harts in numerical order; the model looks at them in any order.
 - The race of the re-send has a narrow time window; reproducing it on QEMU was not attempted.
 - The fix flags model one possible fix each; they are not fixes of the implementation. Every modeled difference (\#1, \#5, \#6, \#7, \#11, \#12 and \#13) is also fixed in the implementation.
@@ -723,21 +751,29 @@ The validation function before W10–W12 were added has counterexamples for thes
 
 Bounds: V2 holds for at most 6 regions (about 68 minutes with 6). Each condition relates at most two regions, so a larger bound is not expected to reveal a new kind of violation, but this is not proved. With 16 regions, the many reads at symbolic positions kept the check from finishing. V1 covers up to 16 regions (about 28 minutes).
 
+`v2_examples.c` adds four cases. With empty metadata it checks rejection of an all-zero header and acceptance of a well-formed empty ADM. With two regions it checks acceptance with matching metadata and rejection after changing only the second metadata offset. All four give the expected result.
+
 === The enclave-side library (\#16)
 
 `admlib.c` starts from any ADM that the validation function of the SM accepts (with any metadata), calls one of `adm_new_region`, `adm_set_bytes`, `adm_remove_region` and `adm_reset` of `sdk/src/edge/adm.c` once with any arguments, and checks the following. The validation function is that of `sm/src/adm.c`, as it is.
 
-- Nothing is written outside the ADM. The ADM is the first S bytes (any S) of a buffer of `S_FIX` bytes; accesses outside the buffer are caught by the pointer checks of CBMC, and a byte after the ADM is the same before and after the operation.
-- The other regions remain, at the same place and with the same contents.
+- The driver checks each integer size S from the header size through `S_FIX`, running each of the four operations in a separate process. Each run uses a fixed array of exactly S bytes. CBMC checks accesses against that object boundary.
+- Each retained region can be found by UID and retains its size, header offset and data offset, including when its size is zero. For nonempty regions the harness also checks preservation of an arbitrary byte.
 - After the operation, the ADM passes validation again with the metadata of `adm_gen_type_info`: the library preserves WF.
 - An added region is inside the ADM and is found by its UID. With `adm_set_bytes`, the region holds the given bytes.
 - After `adm_reset`, there is no region, everything after the header is 0, and the ADM passes validation (the other regions are not required to remain).
 
-The region to add has a non-zero UID and a size that fits its type. `memset` and `memcpy` are replaced by byte loops.
+The region to add has a non-zero UID and a size that fits its type. The `memset` and `memcpy` models assert that the SDK's destination range lies inside the ADM and, except for reset, after its header. A copy also requires a separately allocated source readable for the requested length. The models scan the ADM in a fixed order and update exactly the bytes in the requested range.
+
+With the current harness and a bound of two initial regions, every property holds in all 260 runs: the 65 ADM sizes from 272 to 336 bytes, each with the four operations (CBMC 6.8.0). The five reachability runs reach these eight witnesses: a region is added, a zero-length region is kept, bytes are set, a zero-size set is rejected, a region is removed, a region before another one is removed, an ADM with a region is reset, and an operation completes on an ADM shorter than `S_FIX`.
+
+Almost all of the time goes to `adm_set_bytes`. From 296 bytes, where a region fits, one run takes 20 to 40 minutes; the other three operations finish within 4 minutes. The sweep amounts to about 19 hours of sequential runs and took 2 hours 45 minutes with eight parallel jobs (`LIB_JOBS=8`). The peak RSS was 11.1 GiB for `adm_set_bytes` at 336 bytes and at most 4.4 GiB for adding and removing at that size. The per-process address-space limit (`LIB_MEMORY_GIB`) defaults to 16 GiB. With 8 GiB, `adm_set_bytes` at 297 bytes (peak RSS 7.8 GiB) does not complete. Times and memory were measured while other checks were running.
+
+The table records measurements from the older harness. SDK operations were reachable only when S equalled `S_FIX`, and the preservation check could only select nonempty regions.
 
 #table(
   columns: (3fr, 2fr, 8fr),
-  table.header([*Regions before the operation*], [*`S_FIX`*], [*Result*]),
+  table.header([*Regions before the operation*], [*`S_FIX`*], [*Previous harness result*]),
   [at most 1], [304], [Every property holds (about 4 minutes). An addition, a setting of bytes, a removal, and a reset of an ADM with a region are reached],
   [at most 2], [336], [Every property holds (about 9 minutes). In addition to the above, the removal of a region other than the last is reached],
   [at most 4], [512], [As above (about 90 minutes)],
@@ -768,7 +804,7 @@ The host-side SDK (`sdk/src/host/AdditionalDataMemory.cpp`) was also wrong. When
 
 Before the fix, K2 and K3 (shared entries) had counterexamples (Section 8 \#14): allocate and free a UTM, allocate three TOR regions (registers 1–6), and the next NAPOT region receives register 7, shared with the OS. After the fix, which leaves the lowest-priority register out of the search for `PMP_PRI_ANY`, every property holds with K = 6 (about 27 minutes) and K = 8 (about 88 minutes). Both TOR and NAPOT regions, and frees in an order other than that of the allocations, are reached. The encoding of K3 (the TOR lower-bound register, the NAPOT mask) and K4 held before the fix.
 
-The cleanup of `create_enclave` on failure (K4 on the enclave side) was checked by code reading: it frees the regions it allocated in reverse order and unsets the entries it set on every hart before releasing the eid.
+Of the cleanup of `create_enclave` on failure, the side of the PMP regions was checked by code reading: it frees the regions it allocated in reverse order and unsets the entries it set on every hart before releasing the eid. The side of the enclave table is checked with CBMC under "Enclave table" below.
 
 === Addresses in SBI arguments (H8, \#15)
 
@@ -787,6 +823,19 @@ The cleanup of `create_enclave` on failure (K4 on the enclave side) was checked 
 )
 
 The index into the enclave table is a constant in each run (the check does not finish with a symbolic one). `make cbmc` uses `EID` = 0, 15, 16 (`H8_EIDS` changes it). In the check of the copy loops, the addresses are represented by values below 8 (the loops use the addresses only to decide the alignment).
+
+=== Enclave table (K4, \#17)
+
+With `TABLE` defined, `h8.c` checks the following instead of H8: if every free entry (`state = INVALID`) is clear before the call, every free entry is clear after one call of any SBI function with any arguments. A clear entry is one as `enclave_init_metadata` leaves it: it has no region (every `regions[]` is `REGION_INVALID`) and no ADM settings (`adm_default_protection = DEFAULT_NOPERM`, every `type_info` unused). `create_enclave` writes these fields only for the regions and the ADM it creates. The other fields are written by every create, or are used only with an ADM region. The check covers a failed create (allocation of a PMP region, `platform_create_enclave`, hashing), destroy, and the destruction after a failed validation.
+
+#table(
+  columns: (4fr, 8fr),
+  table.header([*Check*], [*Result*]),
+  [`TABLE` of `h8.c`. `EID` = 0, 15, 16], [Every property holds (557 properties each, 13 to 37 minutes per run). A create with an ADM that fails after writing the entry, a destroy, and the destruction after a failed validation are reached (`EID` = 0)],
+  [Control: the SM without `clear_enclave_metadata` on the failure path of create (`verif/cbmc/unfix-17.patch`)], [Fails with `EID` = 0 (a free entry keeps a region or ADM settings)],
+)
+
+The times were measured while TLC was running.
 
 == 10.5 Checks on QEMU
 
@@ -823,5 +872,6 @@ So the cause of \#13 (a resume accepted in the middle of a stop), and that the f
 == 10.6 Remaining work
 
 + The hash of the EPM (`validate_and_hash_enclave`, which walks the page table) and the assembly of the copy (`mprv.S`), which are stubs in the check of H8 (Section 10.4), are not checked for the range they read and write.
++ The checks on QEMU of Section 10.5 have not yet been run on the SM with the fixes of \#17 and \#18.
 
 #rocq-appendix("en")
