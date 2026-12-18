@@ -1,0 +1,10 @@
+--- a/sm/src/enclave.c
++++ b/sm/src/enclave.c
+@@ -525,7 +525,6 @@
+     // free_platform:
+     platform_destroy_enclave(&enclaves[eid]);
+ clear_metadata:
+-    clear_enclave_metadata(eid);
+     // unset_adm_region:
+     if (adm_enabled) {
+         pmp_unset_global(adm_region);

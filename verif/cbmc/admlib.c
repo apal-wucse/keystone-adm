@@ -5,19 +5,24 @@
  * they are, and leave an ADM that the SM accepts with the metadata of
  * adm_gen_type_info.  adm_reset leaves an empty ADM that the SM accepts.
  * The new region has a non-zero uid and a size that fits its type.
- * The ADM is the first S bytes of a buffer of S_FIX bytes, S <= S_FIX.
+ * run_lib.py enumerates all backing-object sizes and all four operations.
  */
 #include "adm.h"
-#include <stdlib.h>
 #include <string.h>
 
 #define A(c, msg) __CPROVER_assert((c), msg)
 #define HDR       sizeof(AdmHeader)
 #define RHDR      sizeof(AdmRegionHeader)
 
+enum { OP_REMOVE, OP_NEW, OP_SET, OP_RESET };
+_Static_assert(LIB_HEADER_BYTES == HDR, "the size sweep must start at sizeof(AdmHeader)");
+_Static_assert(LIB_OP >= OP_REMOVE && LIB_OP <= OP_RESET, "unknown library operation");
+
 #ifndef S_FIX
 #define S_FIX 400
 #endif
+
+_Static_assert(LIB_BYTES >= HDR && LIB_BYTES <= S_FIX, "ADM size outside the configured range");
 
 /* bound on the number of regions before the operation */
 #ifndef N_MAX
@@ -30,19 +35,40 @@ bool __adm_malloc_initialized;
 
 int sm_validate(uintptr_t adm, uintptr_t size, void* meta);
 
-/* a byte loop: the built-in model is too costly for a symbolic length */
+/* The SDK clears or copies a contiguous range of this ADM. Check the call
+ * before modelling its effects. Each unwound store then has a constant
+ * destination index, even when the SDK passes a symbolic region offset. */
+static uint8_t* backing;
+
+static bool writable_range(void* dst, size_t start, size_t n, size_t first) {
+    return __CPROVER_same_object(dst, backing) && start >= first &&
+           start <= LIB_BYTES && n <= LIB_BYTES - start && __CPROVER_w_ok(dst, n);
+}
+
 void* memset(void* dst, int c, size_t n) {
-    uint8_t* d = dst;
-    for (size_t i = 0; i < n; i++)
-        d[i] = (uint8_t)c;
+    const size_t first = LIB_OP == OP_RESET ? 0 : HDR;
+    size_t start = (uintptr_t)dst - (uintptr_t)backing;
+    bool fits = writable_range(dst, start, n, first);
+    A(fits, "memset: destination range fits in the ADM");
+    if (fits) {
+        for (size_t i = first; i < LIB_BYTES; i++)
+            if (i >= start && i - start < n)
+                backing[i] = (uint8_t)c;
+    }
     return dst;
 }
 
 void* memcpy(void* dst, const void* src, size_t n) {
-    uint8_t* d       = dst;
-    const uint8_t* c = src;
-    for (size_t i = 0; i < n; i++)
-        d[i] = c[i];
+    size_t start = (uintptr_t)dst - (uintptr_t)backing;
+    bool fits = writable_range(dst, start, n, HDR);
+    /* adm_set_bytes receives its source in a separate array. */
+    bool readable = !__CPROVER_same_object(src, backing) && __CPROVER_r_ok(src, n);
+    A(fits && readable, "memcpy: readable source and destination inside the ADM");
+    if (fits && readable) {
+        for (size_t i = HDR; i < LIB_BYTES; i++)
+            if (i >= start && i - start < n)
+                backing[i] = ((const uint8_t*)src)[i - start];
+    }
     return dst;
 }
 
@@ -76,66 +102,64 @@ static int size_fits(AdmDataTypes t, size_t d) {
 }
 
 void harness(void) {
-    uint8_t adm[S_FIX];
-    uintptr_t S, g = 0;
-    __CPROVER_assume(S >= HDR && S <= S_FIX);
+    _Alignas(AdmHeader) uint8_t adm[LIB_BYTES];
+    backing = adm;
+    const uintptr_t S = sizeof(adm);
     AdmHeader* h = (AdmHeader*)adm;
-
-    /* a byte of the buffer after the ADM */
-    uint8_t gval = 0;
-    if (S < S_FIX) {
-        __CPROVER_assume(S <= g && g < S_FIX);
-        gval = adm[g];
-    }
     AdmTypeInfo meta[ADM_SLOT_MAX];
     __CPROVER_assume(h->data_n <= N_MAX);
     __CPROVER_assume(sm_validate((uintptr_t)adm, S, meta) == 0);
     adm_init_internals((uintptr_t)adm, S);
 
-    /* a byte of some region */
+    /* Track an existing region, including an empty one. */
     size_t n0 = h->data_n, k, o, ksize = 0;
-    uintptr_t kuid = ADM_UID_UNUSED, kptr = 0;
+    uintptr_t kuid = ADM_UID_UNUSED, header_offset = 0, data_offset = 0;
     uint8_t kval   = 0;
-    if (n0 > 0) {
+    if (LIB_OP != OP_RESET && n0 > 0) {
         __CPROVER_assume(k < n0);
-        AdmRegionHeader* r = (AdmRegionHeader*)(adm + h->data_offsets[k]);
-        __CPROVER_assume(o < r->size);
-        kuid  = h->uid_tbl[k];
-        kptr  = (uintptr_t)adm + r->offset;
+        header_offset = h->data_offsets[k];
+        AdmRegionHeader* r = (AdmRegionHeader*)(adm + header_offset);
+        kuid = h->uid_tbl[k];
+        data_offset = r->offset;
         ksize = r->size;
-        kval  = adm[r->offset + o];
+        if (ksize > 0) {
+            __CPROVER_assume(o < ksize);
+            kval = adm[data_offset + o];
+        }
     }
 
     uintptr_t uid, p = 0;
     size_t size;
     AdmDataTypes type;
-    unsigned op;
-    _Bool remove = op == 0, kept = 1;
+    const bool remove = LIB_OP == OP_REMOVE;
     uint8_t src[S_FIX];
     ADMERR err     = ADM_ERR_SUCCESS;
     uintptr_t uid0 = n0 > 0 ? h->uid_tbl[0] : ADM_UID_UNUSED;
-    if (op == 2) {
+    if (LIB_OP == OP_SET) {
         size_t j;
-        __CPROVER_assume(uid != ADM_UID_UNUSED && size <= S_FIX && j < size);
+        __CPROVER_assume(uid != ADM_UID_UNUSED && size <= S_FIX);
         err = adm_set_bytes(src, size, uid);
+        if (size == 0)
+            A(err == ADM_ERR_INVALID_ARGS, "set: zero size is rejected");
         if (err == ADM_ERR_SUCCESS) {
             uintptr_t q = 0;
             size_t qsize;
             A(adm_get_region(uid, &q, &qsize) == ADM_ERR_SUCCESS && qsize == size &&
                   q >= (uintptr_t)adm + HDR + RHDR && size <= S && q - (uintptr_t)adm <= S - size,
               "set: the region is inside the ADM and found by its uid");
-            A(*(uint8_t*)(q + j) == src[j], "set: the region holds the bytes");
+            if (j < size)
+                A(*(uint8_t*)(q + j) == src[j], "set: the region holds the bytes");
             A(h->data_n == n0 + 1, "set: one region more");
         } else {
             A(h->data_n == n0, "set: no region is added on failure");
         }
 #ifdef REACH
         A(err != ADM_ERR_SUCCESS, "reach: bytes are set");
+        A(size != 0 || err != ADM_ERR_INVALID_ARGS, "reach: a zero-size set is rejected");
 #endif
-    } else if (op == 3) {
+    } else if (LIB_OP == OP_RESET) {
         size_t j;
         __CPROVER_assume(j < S);
-        kept = 0;
         err  = adm_reset();
         A(err == ADM_ERR_SUCCESS && h->data_n == 0 && h->free_list == HDR,
           "reset: the ADM is empty");
@@ -173,15 +197,32 @@ void harness(void) {
     }
 
     A(still_valid(adm, S), "the SM accepts the ADM after the operation");
-    if (S < S_FIX)
-        A(adm[g] == gval, "nothing is written after the ADM");
+#ifdef REACH_SHORT
+    A(S == S_FIX, "reach: an operation completes on a shorter ADM");
+#endif
 
-    if (kept && kuid != ADM_UID_UNUSED && !(remove && err == ADM_ERR_SUCCESS && uid == kuid)) {
+    if (LIB_OP != OP_RESET && kuid != ADM_UID_UNUSED &&
+        !(remove && err == ADM_ERR_SUCCESS && uid == kuid)) {
         uintptr_t q = 0;
         size_t qsize;
-        A(adm_get_region(kuid, &q, &qsize) == ADM_ERR_SUCCESS && qsize == ksize && q == kptr,
-          "the other regions are kept where they are");
-        if (q && o < qsize)
+        A(adm_get_region(kuid, &q, &qsize) == ADM_ERR_SUCCESS && qsize == ksize,
+          "the other regions are found by uid with the same size");
+        bool same_offsets = false;
+        for (size_t i = 0; i < h->data_n; i++) {
+            if (h->uid_tbl[i] == kuid) {
+                AdmRegionHeader* r = adm_get_region_header(i);
+                same_offsets = h->data_offsets[i] == header_offset && r && r->offset == data_offset;
+                break;
+            }
+        }
+        A(same_offsets, "the other regions keep their header and data offsets");
+        if (ksize > 0) {
+            A(q == (uintptr_t)adm + data_offset, "the other regions keep their data pointer");
             A(*(uint8_t*)(q + o) == kval, "the data of the other regions is kept");
+        }
+#ifdef REACH
+        if (LIB_OP == OP_NEW)
+            A(ksize != 0, "reach: a zero-length region is kept");
+#endif
     }
 }

@@ -10,6 +10,13 @@
  * The EPM of the calling enclave is the only object that stands for
  * physical memory, so any other direct access fails the pointer check.
  * Validation and hashing, which read registered regions, are stubs.
+ *
+ * With -DTABLE, the harness checks instead the enclave-table side of K4
+ * (MODEL.typ 7.1): if every free entry of the table is clear before the
+ * call, every free entry is clear after it. A clear entry has no region and
+ * no ADM settings, as enclave_init_metadata leaves it; create_enclave writes
+ * these fields only for the regions and the ADM it creates. The other fields
+ * are written by every create (or are used only with an ADM region).
  */
 #define PLUGIN_ENABLE_MULTIMEM
 #include "mprv.h"
@@ -168,10 +175,28 @@ void platform_destroy_enclave(struct enclave* e) {}
 void platform_switch_to_enclave(struct enclave* e) {}
 void platform_switch_from_enclave(struct enclave* e) {}
 uint64_t platform_random() { return nondet_ulong(); }
-unsigned long validate_and_hash_enclave(struct enclave* e) { return nondet_ulong(); }
+/* hashing comes after create_enclave has written the entry */
+static _Bool hashed_adm;
+unsigned long validate_and_hash_enclave(struct enclave* e) {
+    hashed_adm |= e->regions[2].type == REGION_ADM;
+    return nondet_ulong();
+}
 AdmValidationError validate_adm_regions(uintptr_t adm, uintptr_t size, AdmTypeInfo* meta) {
     AdmValidationError v;
     return v;
+}
+
+/* the entry has no region and no ADM settings */
+static int entry_clear(int i) {
+    for (int m = 0; m < ENCLAVE_REGIONS_MAX; m++)
+        if (enclaves[i].regions[m].type != REGION_INVALID)
+            return 0;
+    if (enclaves[i].adm_default_protection != DEFAULT_NOPERM)
+        return 0;
+    for (int s = 0; s < ADM_SLOT_MAX; s++)
+        if (enclaves[i].adm_state_info.type_info[s].uid != ADM_UID_UNUSED)
+            return 0;
+    return 1;
 }
 
 int cpu_get_enclave_id() { return cur; }
@@ -189,6 +214,10 @@ void harness(void) {
         struct enclave e;
         enclaves[i] = e;
     }
+#ifdef TABLE
+    for (int i = 0; i < ENCL_MAX; i++)
+        __CPROVER_assume(enclaves[i].state != INVALID || entry_clear(i));
+#endif
     __CPROVER_havoc_object(reg_addr);
     __CPROVER_havoc_object(reg_size);
     epm_size = nondet_ulong();
@@ -215,10 +244,17 @@ void harness(void) {
 #ifdef ONLY
     __CPROVER_assume(fid == ONLY);
 #endif
+#ifdef TABLE
+    int state0 = enclaves[cur].state;
+#endif
     switch (fid) {
     case SBI_SM_CREATE_ENCLAVE:
         for (int i = 0; i < ENCL_MAX; i++)
             enclaves[i].state = i == EID ? INVALID : FRESH;
+#ifdef TABLE
+        if (EID < ENCL_MAX)
+            __CPROVER_assume(entry_clear(EID));
+#endif
         ret = sbi_sm_create_enclave(&out, a0);
         break;
     case SBI_SM_DESTROY_ENCLAVE: ret = sbi_sm_destroy_enclave((unsigned long)EID); break;
@@ -234,7 +270,18 @@ void harness(void) {
     default: break;
     }
 
+#ifdef TABLE
+    for (int i = 0; i < ENCL_MAX; i++)
+        A(enclaves[i].state != INVALID || entry_clear(i),
+          "table: a free entry has no region and no ADM settings");
 #ifdef REACH
+    A(!(fid == SBI_SM_CREATE_ENCLAVE && ret != 0 && hashed_adm),
+      "reach: a create with an ADM fails after the entry is written");
+    A(!(fid == SBI_SM_DESTROY_ENCLAVE && ret == 0), "reach: an enclave is destroyed");
+    A(!(fid == SBI_SM_RUN_ENCLAVE && state0 == FRESH && enclaves[cur].state == INVALID),
+      "reach: an enclave is destroyed on a failed validation");
+#endif
+#elif defined(REACH)
     /* witnesses, expected to fail */
     A(!(fid == SBI_SM_GET_SEALING_KEY && ret == 0 && derived), "reach: a sealing key is derived");
     A(!(fid == SBI_SM_ATTEST_ENCLAVE && ret == 0 && copied_in && copied_out),

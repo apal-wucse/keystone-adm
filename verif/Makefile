@@ -7,7 +7,7 @@ TYPST ?= typst
 VERIF_FONTS_DIR ?= $(error VERIF_FONTS_DIR is not set; enter the verif devshell)
 TYPST_FLAGS = --ignore-system-fonts --font-path "$(VERIF_FONTS_DIR)"
 
-.PHONY: all docs check reach prove prove-figures cbmc clean
+.PHONY: all docs check reach prove prove-figures cbmc check-cbmc clean
 all: docs
 
 docs: $(PDFS)
@@ -160,19 +160,21 @@ comma := ,
 # enclave-side library: regions before the operation, size of the buffer
 LIB_N ?= 2
 LIB_S ?= 336
+# per-process cap; adm_set_bytes at 336 bytes peaks at about 11 GiB resident
+LIB_MEMORY_GIB ?= 16
+# cases checked at the same time (each may use up to the cap)
+LIB_JOBS ?= 1
 CBMC_LIB_LOOPS := $(foreach l,$(CBMC_N_LOOPS),validate_adm_regions.$(l)) adm_get_region.0 \
-	adm_remove_region.0 adm_remove_region.1 adm_gen_type_info.0 adm_setup_new_hdr.0
-CBMC_LIB_UNWIND = $(subst $(eval) ,$(comma),$(foreach l,$(CBMC_LIB_LOOPS),$(l):$(shell echo $$(($(LIB_N) + 2)))) \
-	memset.0:$(shell echo $$(($(LIB_S) + 1))) memcpy.0:$(shell echo $$(($(LIB_S) + 1))))
-CBMC_LIB_FLAGS = --function harness -I ../sdk/include/edge -I cbmc/stubs -I ../sm/src \
-	-D__riscv_xlen=64 --unwind 17 --unwinding-assertions --unwindset $(CBMC_LIB_UNWIND) \
-	-DN_MAX=$(LIB_N) -DS_FIX=$(LIB_S)
-CBMC_LIB_SAFETY := --pointer-check --bounds-check --pointer-overflow-check
+	adm_remove_region.0 adm_remove_region.1 adm_gen_type_info.0 adm_setup_new_hdr.0 harness.0
+CBMC_LIB_REGION_UNWIND = $(subst $(eval) ,$(comma),$(foreach l,$(CBMC_LIB_LOOPS),$(l):$(shell echo $$(($(LIB_N) + 2)))))
+CBMC_LIB_FLAGS := --function harness -I ../sdk/include/edge -I cbmc/stubs -I ../sm/src \
+	-D__riscv_xlen=64 --unwind 17 --unwinding-assertions --slice-formula \
+	--pointer-check --bounds-check --pointer-overflow-check
 CBMC_LIB_SRC := cbmc/admlib.c cbmc/admlib_sm.c ../sdk/src/edge/adm.c ../sm/src/adm.c
-# the last witness needs two regions
-CBMC_LIB_REACH = "a region is added" "a region is removed" "bytes are set" \
-	"an ADM with a region is reset" \
-	$(if $(filter 1,$(LIB_N)),,"a region before another one is removed")
+CBMC_LIB_RUN = $(PYTHON) -B cbmc/run_lib.py $(CBMC_STRICT) --out "$(CBMC_OUT)" \
+	--max-bytes $(LIB_S) --max-regions $(LIB_N) --memory-gib $(LIB_MEMORY_GIB) --jobs $(LIB_JOBS) \
+	--region-unwind $(CBMC_LIB_REGION_UNWIND) \
+	-- $(CBMC) $(CBMC_LIB_FLAGS) $(CBMC_LIB_SRC)
 
 # number of allocations and frees in the PMP harness
 K ?= 6
@@ -190,6 +192,13 @@ CBMC_H8_FLAGS = --function harness -I ../sm/src -I $(OPENSBI_INCLUDE) -D__riscv_
 	--pointer-check --bounds-check --unwind 17 --unwinding-assertions
 CBMC_H8_REACH := "a sealing key is derived" "a report is copied out" "an enclave is created" \
 	"an enclave is destroyed" "an enclave stops with metadata" "a plugin copies a word out"
+CBMC_TABLE_REACH := "a create with an ADM fails after the entry is written" \
+	"an enclave is destroyed" "an enclave is destroyed on a failed validation"
+CBMC_TABLE := "table: a free entry has no region and no ADM settings"
+
+CBMC_RUN = $(PYTHON) cbmc/check_result.py $(CBMC_STRICT)
+CBMC_MPRV_FLAGS := --function harness -I ../sm/src -I cbmc/stubs -D__riscv_xlen=64 \
+	--unwind 82 --unwinding-assertions
 
 # A report: the failed properties of each harness (logs in cbmc/.out).
 #   v1   V1 for any S > 0: memory safety, no write, overflow, termination
@@ -208,65 +217,56 @@ CBMC_H8_REACH := "a sealing key is derived" "a report is copied out" "an enclave
 #        of the caller, or inside a registered region; witnesses; the copy
 #        loops of mprv.h; and a control: without the check of
 #        get_sealing_key (qemu/unfix-15.patch) the harness must fail
-cbmc:
-	@mkdir -p $(CBMC_OUT)
-	@echo "=== V1"; $(CBMC) $(CBMC_FLAGS) $(CBMC_SAFETY) \
-		cbmc/v1.c ../sm/src/adm.c > $(CBMC_OUT)/v1.log 2>&1; \
-		grep -E ': FAILURE$$|^\*\* |^VERIFICATION' $(CBMC_OUT)/v1.log
-	@echo "=== V2 (N_MAX = $(N_MAX))"; $(CBMC) $(CBMC_FLAGS) -DN_MAX=$(N_MAX) \
-		--unwindset $(CBMC_UNWIND_N) \
-		cbmc/v2.c ../sm/src/adm.c > $(CBMC_OUT)/v2.log 2>&1; \
-		grep -E ': FAILURE$$|^\*\* |^VERIFICATION' $(CBMC_OUT)/v2.log
-	@$(CBMC) $(CBMC_FLAGS) -DN_MAX=$(N_MAX) -DREACH --unwindset $(CBMC_UNWIND_N) \
-		cbmc/v2.c ../sm/src/adm.c > $(CBMC_OUT)/v2-reach.log 2>&1; \
-		if grep -q 'reach: .*: FAILURE' $(CBMC_OUT)/v2-reach.log; \
-		then echo "reached:     valid ADM with $(N_MAX) regions"; \
-		else echo "NOT REACHED: valid ADM with $(N_MAX) regions"; fi
-	@echo "=== V2, duplicated uid in the metadata"; $(CBMC) $(CBMC_FLAGS) -DN_MAX=$(N_MAX) \
-		-DDUP_META --unwindset $(CBMC_UNWIND_N) \
-		cbmc/v2.c ../sm/src/adm.c > $(CBMC_OUT)/v2-dup.log 2>&1; \
-		grep -E ': FAILURE$$|^\*\* |^VERIFICATION' $(CBMC_OUT)/v2-dup.log
-	@echo "=== library (LIB_N = $(LIB_N), LIB_S = $(LIB_S))"; $(CBMC) $(CBMC_LIB_FLAGS) \
-		$(CBMC_LIB_SAFETY) $(CBMC_LIB_SRC) > $(CBMC_OUT)/lib.log 2>&1; \
-		grep -E ': FAILURE$$|^\*\* |^VERIFICATION' $(CBMC_OUT)/lib.log
-	@$(CBMC) $(CBMC_LIB_FLAGS) -DREACH $(CBMC_LIB_SRC) > $(CBMC_OUT)/lib-reach.log 2>&1; \
-		for r in $(CBMC_LIB_REACH); do \
-			if grep -q "reach: $$r.*: FAILURE" $(CBMC_OUT)/lib-reach.log; \
-			then echo "reached:     $$r"; else echo "NOT REACHED: $$r"; fi; \
-		done
-	@echo "=== PMP (K = $(K))"; $(CBMC) $(CBMC_PMP_FLAGS) cbmc/pmp_regions.c \
-		> $(CBMC_OUT)/pmp.log 2>&1; \
-		grep -E ': FAILURE$$|^\*\* |^VERIFICATION' $(CBMC_OUT)/pmp.log
-	@$(CBMC) $(CBMC_PMP_FLAGS) -DREACH cbmc/pmp_regions.c > $(CBMC_OUT)/pmp-reach.log 2>&1; \
-		for r in "a TOR region" "a NAPOT region" "a free of a region other"; do \
-			if grep -q "reach: $$r.*: FAILURE" $(CBMC_OUT)/pmp-reach.log; \
-			then echo "reached:     $$r"; else echo "NOT REACHED: $$r"; fi; \
-		done
-	@for e in $(H8_EIDS); do echo "=== H8 (EID = $$e)"; \
-		$(CBMC) $(CBMC_H8_FLAGS) -DEID=$$e cbmc/h8.c > $(CBMC_OUT)/h8-$$e.log 2>&1; \
-		grep -E ': FAILURE$$|^\*\* |^VERIFICATION' $(CBMC_OUT)/h8-$$e.log; \
+#   table  K4 for the enclave table (h8.c -DTABLE): after any SBI
+#        function, every free entry has no region and no ADM settings;
+#        witnesses; and a control: without the cleanup of a failed create
+#        (cbmc/unfix-17.patch) the harness must fail
+.PHONY: check-cbmc-lib
+check-cbmc check-cbmc-lib: CBMC_STRICT := --strict
+check-cbmc-lib:
+	@$(CBMC_LIB_RUN)
+
+cbmc check-cbmc:
+	@mkdir -p "$(CBMC_OUT)"
+	@$(CBMC_RUN) "$(CBMC_OUT)/v1.log" -- $(CBMC) $(CBMC_FLAGS) $(CBMC_SAFETY) \
+		cbmc/v1.c ../sm/src/adm.c
+	@$(CBMC_RUN) "$(CBMC_OUT)/v2.log" -- $(CBMC) $(CBMC_FLAGS) -DN_MAX=$(N_MAX) \
+		--unwindset $(CBMC_UNWIND_N) cbmc/v2.c ../sm/src/adm.c
+	@$(CBMC_RUN) "$(CBMC_OUT)/v2-examples.log" -- $(CBMC) $(CBMC_FLAGS) $(CBMC_SAFETY) \
+		cbmc/v2_examples.c ../sm/src/adm.c
+	@$(CBMC_RUN) "$(CBMC_OUT)/v2-reach.log" --reach "valid ADM with N_MAX regions" -- \
+		$(CBMC) $(CBMC_FLAGS) -DN_MAX=$(N_MAX) -DREACH --unwindset $(CBMC_UNWIND_N) \
+		cbmc/v2.c ../sm/src/adm.c
+	@$(CBMC_RUN) "$(CBMC_OUT)/v2-dup.log" -- $(CBMC) $(CBMC_FLAGS) -DN_MAX=$(N_MAX) \
+		-DDUP_META --unwindset $(CBMC_UNWIND_N) cbmc/v2.c ../sm/src/adm.c
+	@$(CBMC_LIB_RUN)
+	@$(CBMC_RUN) "$(CBMC_OUT)/pmp.log" -- $(CBMC) $(CBMC_PMP_FLAGS) cbmc/pmp_regions.c
+	@$(CBMC_RUN) "$(CBMC_OUT)/pmp-reach.log" --reach "a TOR region of PMP_PRI_ANY" \
+		"a NAPOT region of PMP_PRI_ANY" "a free of a region other than the last allocated" -- \
+		$(CBMC) $(CBMC_PMP_FLAGS) -DREACH cbmc/pmp_regions.c
+	@for e in $(H8_EIDS); do \
+		$(CBMC_RUN) "$(CBMC_OUT)/h8-$$e.log" -- $(CBMC) $(CBMC_H8_FLAGS) \
+			-DEID=$$e cbmc/h8.c || exit $$?; \
 	done
-	@$(CBMC) $(CBMC_H8_FLAGS) -DREACH cbmc/h8.c > $(CBMC_OUT)/h8-reach.log 2>&1; \
-		for r in $(CBMC_H8_REACH); do \
-			if grep -q "reach: $$r.*: FAILURE" $(CBMC_OUT)/h8-reach.log; \
-			then echo "reached:     $$r"; else echo "NOT REACHED: $$r"; fi; \
-		done
-	@echo "=== H8, copy loops"; $(CBMC) --function harness -I ../sm/src -I cbmc/stubs \
-		-D__riscv_xlen=64 --unwind 82 --unwinding-assertions cbmc/mprv.c \
-		> $(CBMC_OUT)/mprv.log 2>&1; \
-		grep -E ': FAILURE$$|^\*\* |^VERIFICATION' $(CBMC_OUT)/mprv.log
-	@$(CBMC) --function harness -I ../sm/src -I cbmc/stubs -D__riscv_xlen=64 --unwind 82 \
-		-DREACH cbmc/mprv.c > $(CBMC_OUT)/mprv-reach.log 2>&1; \
-		for r in "an aligned copy" "an unaligned copy"; do \
-			if grep -q "reach: $$r.*: FAILURE" $(CBMC_OUT)/mprv-reach.log; \
-			then echo "reached:     $$r"; else echo "NOT REACHED: $$r"; fi; \
-		done
-	@echo "=== H8, without the check of get_sealing_key"; mkdir -p $(CBMC_OUT)/unfix15; \
-		patch -s -p3 -o $(CBMC_OUT)/unfix15/enclave.c ../sm/src/enclave.c qemu/unfix-15.patch; \
-		$(CBMC) -I $(CBMC_OUT)/unfix15 $(CBMC_H8_FLAGS) cbmc/h8.c \
-		> $(CBMC_OUT)/h8-unfix.log 2>&1; \
-		if grep -q 'seal: the key is written inside the EPM: FAILURE' $(CBMC_OUT)/h8-unfix.log; \
-		then echo "fails as expected"; else echo "NOT DETECTED"; fi
+	@$(CBMC_RUN) "$(CBMC_OUT)/h8-reach.log" --reach $(CBMC_H8_REACH) -- \
+		$(CBMC) $(CBMC_H8_FLAGS) -DREACH cbmc/h8.c
+	@$(CBMC_RUN) "$(CBMC_OUT)/mprv.log" -- $(CBMC) $(CBMC_MPRV_FLAGS) cbmc/mprv.c
+	@$(CBMC_RUN) "$(CBMC_OUT)/mprv-reach.log" --reach "an aligned copy" "an unaligned copy" -- \
+		$(CBMC) $(CBMC_MPRV_FLAGS) -DREACH cbmc/mprv.c
+	@mkdir -p "$(CBMC_OUT)/unfix15"
+	@patch -s -p3 -o "$(CBMC_OUT)/unfix15/enclave.c" ../sm/src/enclave.c qemu/unfix-15.patch
+	@$(CBMC_RUN) "$(CBMC_OUT)/h8-unfix.log" --control "seal: the key is written inside the EPM" -- \
+		$(CBMC) -I "$(CBMC_OUT)/unfix15" $(CBMC_H8_FLAGS) cbmc/h8.c
+	@for e in $(H8_EIDS); do \
+		$(CBMC_RUN) "$(CBMC_OUT)/table-$$e.log" -- $(CBMC) $(CBMC_H8_FLAGS) \
+			-DTABLE -DEID=$$e cbmc/h8.c || exit $$?; \
+	done
+	@$(CBMC_RUN) "$(CBMC_OUT)/table-reach.log" --reach $(CBMC_TABLE_REACH) -- \
+		$(CBMC) $(CBMC_H8_FLAGS) -DTABLE -DREACH cbmc/h8.c
+	@mkdir -p "$(CBMC_OUT)/unfix17"
+	@patch -s -p3 -o "$(CBMC_OUT)/unfix17/enclave.c" ../sm/src/enclave.c cbmc/unfix-17.patch
+	@$(CBMC_RUN) "$(CBMC_OUT)/table-unfix.log" --control $(CBMC_TABLE) -- \
+		$(CBMC) -I "$(CBMC_OUT)/unfix17" $(CBMC_H8_FLAGS) -DTABLE cbmc/h8.c
 
 # --- Rocq proofs ---------------------------------------------------------------
 
