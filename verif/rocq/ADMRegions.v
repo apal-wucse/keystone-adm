@@ -1,9 +1,8 @@
-(** * Region placement and PMP entry priority (premises K1 and K2)
+(** * Region placement and the permissions of the PMP entries (K1 and K2)
 
-    Rocq counterpart of [verif/tla/ADMRegions.tla] (MODEL.typ Section
-    7.3).  The design model of ADM.v is extended with the physical placement
-    of each enclave's private memory (EPM) and ADM, and the permission a
-    hart actually gets at an address is derived from the PMP entries:
+    The model of [ADM] is extended with the placement of each enclave's
+    private memory (EPM) and ADM.  The permission a hart gets at an address
+    is derived from the PMP entries:
 
 <<
     priority   entry                 permission on hart h
@@ -13,15 +12,22 @@
     lowest     host OS / UTM         (not modeled)
 >>
 
-    The relative priority of the middle entries is NOT fixed: the
-    properties quantify over every entry that matches an address, so they
-    hold for any order in which the SM allocates entries.
+    Addresses are an arbitrary type and a region is an arbitrary set of
+    addresses; an entry matches exactly the addresses of its region.  The
+    relative priority of the middle entries is not fixed: the theorems
+    quantify over every entry that matches an address.
 
-    Compared with the TLA+ module, addresses are an arbitrary type and a
-    region is an arbitrary non-empty set of addresses (TLA+: a non-empty
-    interval of a few pages).  Contiguity and alignment play no role in the
-    properties below; C3 (TOR / NAPOT encoding) is represented only as "an
-    entry matches exactly its region". *)
+    For every reachable state:
+
+    - K1: the regions of the enclaves overlap neither each other nor the
+      SM ([K1_RegionsDisjoint_holds]).
+    - K2: no enclave entry matches an address of the SM
+      ([K2_SMNotShadowed]).
+    - An address of an EPM is matched only by the EPM entry of its enclave
+      ([K_EPMIsolated]), and the permission that applies to an address of
+      an ADM is [pmp s e h] ([K_ADMPermFaithful]).
+
+    K1 is proved as an invariant; the others follow from K1. *)
 
 From ADMVerif Require Import ADM.
 
@@ -52,6 +58,7 @@ Local Notation do_destroy_free :=
 
 (** ** Regions *)
 
+(** A region is a set of addresses. *)
 Definition Region := Addr -> Prop.
 Definition Empty (R : Region) : Prop := forall a, ~ R a.
 Definition Disjoint (R1 R2 : Region) : Prop := forall a, R1 a -> R2 a -> False.
@@ -62,26 +69,28 @@ Record Rg := mkRg {
   adm : EID -> Region    (* pages of e's ADM            (empty if e does not exist) *)
 }.
 
+(** The protected region of [e]. *)
 Definition Prot (r : Rg) (e : EID) : Region := Union (epm r e) (adm r e).
 
+(** [r] with the regions of [e] replaced by [Re] and [Ra]. *)
 Definition setR (r : Rg) (e : EID) (Re Ra : Region) : Rg :=
   mkRg (fun x => if eid_eq_dec x e then Re else epm r x)
        (fun x => if eid_eq_dec x e then Ra else adm r x).
 
 Definition emptyR : Region := fun _ => False.
 
-(** K1: the new regions overlap neither each other, the SM, nor any region
-    of another enclave. *)
+(** Guard of a creation: the new regions overlap neither each other, the
+    SM, nor any region of another enclave. *)
 Definition NoOverlap (r : Rg) (e : EID) (Re Ra : Region) : Prop :=
   Disjoint Re Ra /\ Disjoint (Union Re Ra) SMRegion /\
   forall e2, e2 <> e -> Disjoint (Union Re Ra) (Prot r e2).
 
-(** ** Transitions ([NextR] of ADMRegions.tla)
+(** ** Transitions
 
-    Create picks the regions; releasing the PMP entries returns both
-    regions; every other step of the design model leaves them unchanged.
-    [step_cases] below shows that the third constructor covers exactly the
-    remaining steps of ADM.v. *)
+    A creation picks the regions, the release at the end of a destruction
+    returns both, and every other step leaves them unchanged.  [step_cases]
+    below shows that the third constructor covers exactly the remaining
+    steps of [ADM.step]. *)
 
 Inductive stepR : St * Rg -> St * Rg -> Prop :=
 | SR_Create s r h e d m0 Re Ra :
@@ -96,10 +105,12 @@ Inductive stepR : St * Rg -> St * Rg -> Prop :=
     (forall e, state s e = INVALID <-> state s' e = INVALID) ->
     stepR (s, r) (s', r).
 
+(** The pairs reachable from [init] with every region empty. *)
 Inductive reachableR : St * Rg -> Prop :=
 | RR_init : reachableR (init, mkRg (fun _ => emptyR) (fun _ => emptyR))
 | RR_step p p' : reachableR p -> stepR p p' -> reachableR p'.
 
+(** Without the regions, a step and a reachable pair are those of [ADM]. *)
 Lemma stepR_step : forall p p', stepR p p' -> step (fst p) (fst p').
 Proof.
   intros p p' H. destruct H; cbn.
@@ -115,9 +126,12 @@ Proof.
   - eapply R_step; [eassumption | apply stepR_step; assumption].
 Qed.
 
-(** Every step of the design model is a Create, a DestroyFree, or a step
+(** Every step from a reachable state is a creation, a release, or a step
     that keeps the set of existing enclaves; so [stepR] has a counterpart
-    for every step of ADM.v. *)
+    for every step of [ADM.step].
+
+    A transition that changes [state] has a guard on [state], except
+    [S_ValidateFail]; there the enclave has a runner, so it is running. *)
 Lemma step_cases : forall s s', reachable s -> step s s' ->
   (exists h e d m0, ctx s h = Host /\ state s e = INVALID /\
                     s' = do_create s e d m0) \/
@@ -135,7 +149,7 @@ Proof.
       do_enc_write, do_adv_write, updE; cbn;
     try destruct (eid_eq_dec x e); subst; try tauto;
     try (split; intro; intuition congruence).
-  (* ValidateFail: the enclave has a runner, so it is RUNNING (L1) *)
+  (* S_ValidateFail: the enclave has a runner, so it is RUNNING (i_l1b) *)
   match goal with
   | Hr : _ = Some _ |- _ =>
       pose proof (proj1 (i_l1b _ _ _ _ _ _
@@ -156,6 +170,9 @@ Definition K1_RegionsDisjoint (r : Rg) : Prop :=
 Definition K_RegionsFollowLifecycle (s : St) (r : Rg) : Prop :=
   forall e, state s e = INVALID <-> (Empty (epm r e) /\ Empty (adm r e)).
 
+(** K1 is an invariant.  [NoOverlap] gives it for the regions of a new
+    enclave, a release empties two regions, and the other steps change
+    none. *)
 Lemma K1_reachable : forall p, reachableR p -> K1_RegionsDisjoint (snd p).
 Proof.
   unfold K1_RegionsDisjoint, Disjoint, Prot, Union.
@@ -175,6 +192,9 @@ Proof.
       apply (IH2 e1 e2 Hne a).
 Qed.
 
+(** So is [K_RegionsFollowLifecycle]: a creation picks non-empty regions,
+    a release empties them, and the other steps keep the set of existing
+    enclaves. *)
 Lemma lifecycle_reachable : forall p, reachableR p ->
   K_RegionsFollowLifecycle (fst p) (snd p).
 Proof.
@@ -193,8 +213,10 @@ Qed.
 
 (** ** Permissions derived from the PMP entries *)
 
+(** Permission of an entry: everything, or a permission of [ADM.Perm]. *)
 Inductive MPerm := MP_ALL | MP (p : Perm).
 
+(** Permission of the EPM entry of [e] on hart [h]. *)
 Definition EpmPerm (s : St) (h : Hart) (e : EID) : MPerm :=
   match ctx s h with
   | ADM.Enc _ e' => if eid_eq_dec e' e then MP_ALL else MP P_NONE
@@ -208,12 +230,14 @@ Definition MatchPerms (s : St) (r : Rg) (h : Hart) (a : Addr) (p : MPerm)
   (exists e, epm r e a /\ p = EpmPerm s h e) \/
   (exists e, adm r e a /\ p = MP (pmp s e h)).
 
+(** Consequences of K1, for any state and any placement that satisfies
+    it. *)
 Section Derived.
 
 Variables (s : St) (r : Rg).
 Hypothesis K1 : K1_RegionsDisjoint r.
 
-(** K2 (consequence): the SM region is matched by no enclave entry, so the
+(** K2: the SM region is matched by no enclave entry, so the
     highest-priority entry alone decides, and it grants nothing. *)
 Lemma SMNotShadowed : forall a h p, SMRegion a -> ~ MatchPerms s r h a p.
 Proof.
@@ -221,8 +245,8 @@ Proof.
     apply (proj2 (proj1 K1 e) a); unfold Prot, Union; auto.
 Qed.
 
-(** Whatever the priority order of the middle entries, a page of e's EPM
-    is matched only by e's EPM entry. *)
+(** Whatever the priority order of the middle entries, an address of the
+    EPM of [e] is matched only by the EPM entry of [e]. *)
 Lemma EPMIsolated : forall e h a p,
   epm r e a -> (MatchPerms s r h a p <-> p = EpmPerm s h e).
 Proof.
@@ -235,9 +259,9 @@ Proof.
   - intro P. left. eauto.
 Qed.
 
-(** Whatever the priority order, the permission that applies to every page
-    of e's ADM is exactly [pmp s e h].  This lifts groups A and B from the
-    abstract [pmp] to physical addresses. *)
+(** Whatever the priority order, the permission that applies to an address
+    of the ADM of [e] is exactly [pmp s e h].  So the theorems of [ADM]
+    about [pmp] are about the addresses of the ADM. *)
 Lemma ADMPermFaithful : forall e h a p,
   adm r e a -> (MatchPerms s r h a p <-> p = MP (pmp s e h)).
 Proof.
@@ -252,7 +276,9 @@ Qed.
 
 End Derived.
 
-(** ** Theorems for every reachable state *)
+(** ** Theorems for every reachable state
+
+    The invariants and the lemmas above, for a reachable pair [(s, r)]. *)
 
 Theorem K1_RegionsDisjoint_holds : forall s r,
   reachableR (s, r) -> K1_RegionsDisjoint r.
@@ -281,7 +307,7 @@ Proof.
   intros s r e h a p H. apply ADMPermFaithful. exact (K1_reachable _ H).
 Qed.
 
-(** The properties of ADM.v carry over to the extended model. *)
+(** The invariant of [ADM] holds in the extended model. *)
 Theorem reachableR_inv : forall s r,
   reachableR (s, r) -> Inv Hart EID Data Meta Zero s.
 Proof.

@@ -1,5 +1,5 @@
-(** Every theorem of ADM.v must be closed under the global context, i.e.
-    depend on no axiom.  [make prove] checks the output of this file. *)
+(** No theorem of [ADM] and [ADMRegions] depends on an axiom: each command
+    below must report "Closed under the global context". *)
 
 From ADMVerif Require Import ADM ADMRegions.
 
