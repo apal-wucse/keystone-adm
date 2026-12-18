@@ -1,7 +1,7 @@
 # ADM（Protected Sharing on Keystone）の形式検証：まとめ
 
 対象：論文3章の設計と、その実装（SM、SDK のライブラリ、ランタイム）。保護設定は `DEFAULT_NOPERM` に限る。
-詳細は `verif/MODEL.pdf`、証明の説明は `verif/SUMMARY.pdf`、証明図は `verif/PROOF.pdf`。
+詳細は `verif/MODEL.pdf`、証明の説明は `verif/SUMMARY.pdf`、証明図は `verif/PROOF.pdf`、Rocq のコードの逐条解説は `verif/rocq/README.md`。
 
 ## 1. 検証の構成
 
