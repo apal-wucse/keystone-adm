@@ -317,7 +317,7 @@ W5・W6・W10 から、領域は添字の順に並ぶ（`doff_i + dsize_i ≤ ho
 
 設計要件は操作1つについての決定であり、中間の性質と最終的な性質は、操作をどんな順序で、どの hart から行っても成り立つという全体についての主張である（複数の hart からの同時発行を含む）。したがって、設計要件を決めただけでは性質は従わず、証明が要る。
 
-7.5節には、設計要件から従うが E1・E2 の導出には使わない性質（X1〜X4）を、7.6節には検証関数についての性質（V1、V2）を置く。ID は証明の流れの順に振ってある。TLA+ と Rocq の性質の名前は、この ID で始まる（7.7節）。
+7.5節には、設計要件から従うが E1・E2 の導出には使わない性質（X1〜X4）を、7.6節には検証関数についての性質（V1、V2）を置く。ID は証明の流れの順に振ってある。対応する TLA+ の性質名と Rocq の定理名は7.7節に示す。
 
 == 7.1 仮定
 
@@ -429,11 +429,11 @@ E2 は、検証を通った内容が正しいとは主張しない。RW 共有�
 
 == 7.7 TLA+ と Rocq の名前との対応
 
-TLA+（`verif/tla/`）と Rocq（`verif/rocq/`）の性質の名前は、この節の ID で始まる。以前の版では別の ID（A〜E）を使っていた。対応は次のとおり。
+最初の表は文書 ID、旧 ID と TLA+ または実装検査との対応を示す。続く表は同じ文書 ID から Rocq の定理を引くためのものである。
 
 #table(
   columns: (2fr, 3fr, 12fr),
-  table.header([*ID*], [*以前の ID*], [*TLA+ と Rocq の名前*]),
+  table.header([*ID*], [*以前の ID*], [*TLA+ の名前・実装検査*]),
   [K1], [C1], [`K1_RegionsDisjoint`（`ADMRegions`）],
   [K2], [C2], [`K2_SMNotShadowed`（`ADMRegions`）],
   [K3], [C3], [—（CBMC の `pmp_regions.c`）],
@@ -460,6 +460,26 @@ TLA+（`verif/tla/`）と Rocq（`verif/rocq/`）の性質の名前は、この�
   [V2], [B6], [—（CBMC の `v2.c`）],
   [—], [C4], [領域確保の柔軟性。検査の対象から外した],
   [—], [D3], [任意の順序で成り立つこと（7節の冒頭）],
+)
+
+#table(
+  columns: (2fr, 15fr),
+  table.header([*ID*], [*Rocq*]),
+  [K1], [`ADMRegions.reachable_regions_disjoint`],
+  [K2], [`ADMRegions.reachable_sm_excludes_enclave_entries`],
+  [L1], [`ADM.context_identifies_running_enclave_and_runner`],
+  [L2], [`ADM.no_pmp_access_when_fresh`],
+  [L3], [`ADM.no_pmp_access_during_validation`],
+  [L4], [`ADM.exclusive_pmp_access_while_executing`],
+  [L5], [`ADM.nonowner_permission_bounded_by_share`],
+  [L6], [`ADM.no_access_after_interrupt_or_exit`],
+  [L7], [`ADM.zeroed_contents_without_write_share`],
+  [L8], [`ADM.write_share_pending_entry`],
+  [L9], [`ADM.write_share_metadata_matches_source`],
+  [L10], [`ADM.contents_match_stop_snapshot`],
+  [E1], [`ADM.adm_confidentiality`],
+  [E1], [`ADM.no_pmp_access_before_entry`],
+  [E2], [`ADM.entry_contents_preserved_or_validated`],
 )
 
 以前の版にあって、いまはない性質は次のとおり。A6 と B3 は X2、X3 として実装モデルに残した。A7（共有状態の変更元）は設計要件 R8 そのものである。D2(c) などの状態の整合は、E1・E2 に使わないので外した。E1 の以前の形（補助変数 `secret` による、内容についての形）と B1（補助変数 `dirty` による形）は、権限の形の E1 と L8 に置き換えた。
@@ -549,7 +569,7 @@ TLA+（`verif/tla/`）と Rocq（`verif/rocq/`）の性質の名前は、この�
 
 証明は `verif/rocq/` にある。`make prove` で全証明を検査し、どの定理も公理に依存しないこと（`Print Assumptions` がすべて "Closed under the global context" を返すこと）を確認する。
 
-証明するのは、E1・E2 と中間の性質（L1〜L10）である。不変条件は L1〜L10 を書いた13条件で、条件の名前は性質の ID に合わせてある。`ADMRegions.v` は前提 K1・K2 の裏付けで、E1・E2 の証明はこれを使わない。証明の説明は `SUMMARY.pdf`、証明を自然演繹の証明図に起こしたものは `PROOF.pdf` にある。
+証明するのは、E1・E2 と中間の性質（L1〜L10）である。不変条件は L1〜L10 を書いた13条件で、各 ID と Rocq のフィールド名の対応は付録 A に示す。`ADMRegions.v` は前提 K1・K2 の裏付けで、E1・E2 の証明はこれを使わない。証明の説明は `SUMMARY.pdf`、証明を自然演繹の証明図に起こしたものは `PROOF.pdf` にある。
 
 TLA+ との違いは保証の範囲である。hart、エンクレーブ、ADM の内容、メタデータを任意の型とし（hart とエンクレーブ ID は等号が決定可能であることだけを仮定する）、構造述語 WF も任意の述語のまま扱う。TLA+ では WF(d, m) を d = m に固定していた。したがって以下の結果は構成の大きさによらない。
 

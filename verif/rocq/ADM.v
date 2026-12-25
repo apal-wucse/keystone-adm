@@ -4,18 +4,16 @@
     The Security Monitor (SM) protects it with the PMP and validates its
     contents before the enclave is entered.  The SM, the enclaves and the
     adversary are modelled as a transition system, and two properties are
-    proved for every reachable state:
+    proved for reachable states and steps from them:
 
-    - E1 (confidentiality): a hart other than the owner has a permission
-      only within what the enclave shared ([E1_Confidentiality]), and none
-      when the enclave is entered ([E1_RevokedBeforeEnter]).
-    - E2 (integrity): the contents the enclave finds when it is entered are
-      the ones it left, or the ones the SM validated ([E2_Integrity]).  The
-      two cases are exhaustive.
+    - Confidentiality: a hart other than the owner has a permission
+      only within what the enclave shared ([adm_confidentiality]), and none
+      immediately before entry ([no_pmp_access_before_entry]).
+    - Integrity: the contents the enclave finds when it is entered are
+      the ones it left, or the ones the SM validated
+      ([entry_contents_preserved_or_validated]).
 
-    The proof goes through an inductive invariant [Inv].  Its clauses
-    [i_l1a], ..., [i_l10] give the intermediate properties L1-L10, and E1
-    and E2 follow from these.
+    Both properties follow from the inductive invariant [Inv].
 
     The theorems hold for any number of harts and enclaves, any ADM
     contents and metadata, and any validation predicate [WF]. *)
@@ -253,50 +251,61 @@ Inductive reachable : St -> Prop :=
 (** ** Inductive invariant
 
     Every clause is in prenex form so that the proof automation can
-    instantiate it at every enclave and hart in sight.  The theorems L1-L10
+    instantiate it at every enclave and hart in sight.  The reachable-state properties
     are derived from these clauses further below. *)
 
 (** The stops that grant no write access. *)
-Definition KeepKind (k : StopKind) : Prop :=
+Definition stop_without_write_grant (k : StopKind) : Prop :=
   k = K_share_none \/ k = K_share_ro \/ k = K_invol \/ k = K_exit.
 
 Record Inv (s : St) : Prop := {
-  (* L1: the hart that runs or enters an enclave *)
-  i_l1a : forall e h, ctx s h = Enc e \/ ctx s h = Sm e -> runner s e = Some h;
-  i_l1b : forall e h, runner s e = Some h ->
+  (* The hart that runs or enters an enclave *)
+  inv_context_identifies_runner : forall e h,
+    ctx s h = Enc e \/ ctx s h = Sm e -> runner s e = Some h;
+  inv_runner_phase_and_context : forall e h,
+    runner s e = Some h ->
             state s e = RUNNING /\
             ((phase s e = IDLE /\ ctx s h = Enc e) \/
              ((phase s e = REVOKING \/ phase s e = VALIDATING) /\
               ctx s h = Sm e));
-  (* L2-L6: permissions *)
-  i_l2 : forall e h, state s e = FRESH -> pmp s e h = P_NONE;
-  i_l3 : forall e h, phase s e = VALIDATING -> pmp s e h = P_NONE;
-  i_l4 : forall e h h2, ctx s h = Enc e ->
+  (* Permissions *)
+  inv_no_pmp_access_when_fresh : forall e h,
+    state s e = FRESH -> pmp s e h = P_NONE;
+  inv_no_pmp_access_during_validation : forall e h,
+    phase s e = VALIDATING -> pmp s e h = P_NONE;
+  inv_exclusive_pmp_access_while_executing : forall e h h2,
+    ctx s h = Enc e ->
            pmp s e h = P_RW /\ (h2 <> h -> pmp s e h2 = P_NONE);
-  i_l5 : forall e h, ctx s h <> Enc e -> state s e <> INVALID ->
+  inv_nonowner_access_requires_share : forall e h,
+    ctx s h <> Enc e -> state s e <> INVALID ->
            (pmp s e h <> P_NONE -> share s e <> SH_NONE) /\
            (pmp s e h = P_RW -> share s e = SH_RW);
-  i_l6 : forall e h, state s e = STOPPED ->
+  inv_no_access_after_interrupt_or_exit : forall e h,
+    state s e = STOPPED ->
            lastStop s e = K_invol \/ lastStop s e = K_exit ->
            share s e = SH_NONE /\ pmp s e h = P_NONE;
-  (* L7: the contents after zeroing *)
-  i_l7 : forall e, phase s e = ZEROED -> share s e <> SH_RW -> mem s e = Zero;
-  (* L8: the sharing state follows the most recent stop *)
-  i_l8a : forall e, state s e = FRESH -> lastStop s e = K_none;
-  i_l8b : forall e,
+  (* The contents after zeroing *)
+  inv_zeroed_contents_without_write_share : forall e,
+    phase s e = ZEROED -> share s e <> SH_RW -> mem s e = Zero;
+  (* The sharing state follows the most recent stop *)
+  inv_fresh_has_no_previous_stop : forall e,
+    state s e = FRESH -> lastStop s e = K_none;
+  inv_write_share_pending_entry : forall e,
             state s e = FRESH \/ state s e = STOPPED \/
             (state s e = RUNNING /\ phase s e <> IDLE) ->
             lastStop s e = K_none \/ lastStop s e = K_share_rw ->
             share s e = SH_RW;
-  i_l8c : forall e, state s e = STOPPED \/ state s e = RUNNING ->
-            KeepKind (lastStop s e) -> share s e <> SH_RW;
-  (* L9: the metadata *)
-  i_l9 : forall e, share s e = SH_RW -> state s e <> INVALID ->
+  inv_nonwritable_stop_excludes_write_share : forall e,
+    state s e = STOPPED \/ state s e = RUNNING ->
+            stop_without_write_grant (lastStop s e) -> share s e <> SH_RW;
+  (* The metadata *)
+  inv_write_share_metadata_matches_source : forall e,
+    share s e = SH_RW -> state s e <> INVALID ->
            meta s e = sentMeta s e;
-  (* L10: the contents while no write access is granted *)
-  i_l10 : forall e,
+  (* The contents while no write access is granted *)
+  inv_contents_match_stop_snapshot : forall e,
             state s e = STOPPED \/ (state s e = RUNNING /\ phase s e <> IDLE) ->
-            KeepKind (lastStop s e) -> mem s e = snap s e
+            stop_without_write_grant (lastStop s e) -> mem s e = snap s e
 }.
 
 (** ** Proof automation *)
@@ -330,7 +339,7 @@ Ltac leaf :=
         | split; leaf
         | left; leaf
         | right; leaf
-        | match goal with |- KeepKind _ => unfold KeepKind; leaf end ].
+        | match goal with |- stop_without_write_grant _ => unfold stop_without_write_grant; leaf end ].
 
 (* Forward chaining over the instantiated hypotheses. *)
 Ltac fwd :=
@@ -359,7 +368,7 @@ Ltac unfold_all :=
   unfold do_create, do_begin, do_revoke_step, do_revoke_done,
     do_validate_pass, do_validate_fail, do_stop, do_destroy_begin,
     do_destroy_zero, do_destroy_free, do_enc_write, do_adv_write,
-    Adversarial, KeepKind, kind_of, HostPerm, iff, not in *;
+    Adversarial, stop_without_write_grant, kind_of, HostPerm, iff, not in *;
   cbn [state share meta phase runner ctx pmp mem lastStop sentMeta snap]
     in *.
 
@@ -391,11 +400,11 @@ Ltac crush facts :=
 
 Lemma inv_init : Inv init.
 Proof.
-  constructor; unfold init, KeepKind; cbn; intros; fin.
+  constructor; unfold init, stop_without_write_grant; cbn; intros; fin.
 Qed.
 
 (** [s'] is one step after a state [s] that satisfies the invariant.
-    [p_l1a], ..., [p_l10] are the clauses of the invariant for [s'].  Each
+    The following lemmas establish each clause for [s'].  Each
     proof analyses the transition and hands [crush] the clauses it needs
     for [s]. *)
 Section Preservation.
@@ -405,80 +414,162 @@ Hypothesis HI : Inv s.
 Hypothesis Hst : step s s'.
 
 (* The clauses of the invariant for [s]. *)
-Ltac L1a := pose proof (i_l1a s HI).
-Ltac L1b := pose proof (i_l1b s HI).
-Ltac L2 := pose proof (i_l2 s HI).
-Ltac L3 := pose proof (i_l3 s HI).
-Ltac L4 := pose proof (i_l4 s HI).
-Ltac L5 := pose proof (i_l5 s HI).
-Ltac L6 := pose proof (i_l6 s HI).
-Ltac L7 := pose proof (i_l7 s HI).
-Ltac L8a := pose proof (i_l8a s HI).
-Ltac L8b := pose proof (i_l8b s HI).
-Ltac L8c := pose proof (i_l8c s HI).
-Ltac L9 := pose proof (i_l9 s HI).
-Ltac L10 := pose proof (i_l10 s HI).
+Local Ltac use_invariant projection := pose proof (projection s HI).
 
-Lemma p_l1a : forall e h, ctx s' h = Enc e \/ ctx s' h = Sm e -> runner s' e = Some h.
-Proof. destruct Hst; crush ltac:(L1a; L1b). Qed.
+Lemma step_preserves_context_identifies_runner : forall e h,
+  ctx s' h = Enc e \/ ctx s' h = Sm e -> runner s' e = Some h.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context).
+Qed.
 
-Lemma p_l1b : forall e h, runner s' e = Some h ->
+Lemma step_preserves_runner_phase_and_context : forall e h,
+  runner s' e = Some h ->
   state s' e = RUNNING /\
   ((phase s' e = IDLE /\ ctx s' h = Enc e) \/
   ((phase s' e = REVOKING \/ phase s' e = VALIDATING) /\
   ctx s' h = Sm e)).
-Proof. destruct Hst; crush ltac:(L1a; L1b). Qed.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context).
+Qed.
 
-Lemma p_l2 : forall e h, state s' e = FRESH -> pmp s' e h = P_NONE.
-Proof. destruct Hst; crush ltac:(L1a; L1b; L2). Qed.
+Lemma step_preserves_no_pmp_access_when_fresh : forall e h,
+  state s' e = FRESH -> pmp s' e h = P_NONE.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_no_pmp_access_when_fresh).
+Qed.
 
-Lemma p_l3 : forall e h, phase s' e = VALIDATING -> pmp s' e h = P_NONE.
-Proof. destruct Hst; crush ltac:(L1a; L1b; L2; L3). Qed.
+Lemma step_preserves_no_pmp_access_during_validation : forall e h,
+  phase s' e = VALIDATING -> pmp s' e h = P_NONE.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_no_pmp_access_when_fresh;
+    use_invariant inv_no_pmp_access_during_validation).
+Qed.
 
-Lemma p_l4 : forall e h h2, ctx s' h = Enc e ->
+Lemma step_preserves_exclusive_pmp_access_while_executing : forall e h h2,
+  ctx s' h = Enc e ->
   pmp s' e h = P_RW /\ (h2 <> h -> pmp s' e h2 = P_NONE).
-Proof. destruct Hst; crush ltac:(L1a; L1b; L3; L4). Qed.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_no_pmp_access_during_validation;
+    use_invariant inv_exclusive_pmp_access_while_executing).
+Qed.
 
-Lemma p_l5 : forall e h, ctx s' h <> Enc e -> state s' e <> INVALID ->
+Lemma step_preserves_nonowner_access_requires_share : forall e h,
+  ctx s' h <> Enc e -> state s' e <> INVALID ->
   (pmp s' e h <> P_NONE -> share s' e <> SH_NONE) /\
   (pmp s' e h = P_RW -> share s' e = SH_RW).
-Proof. destruct Hst; crush ltac:(L1a; L1b; L3; L4; L5). Qed.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_no_pmp_access_during_validation;
+    use_invariant inv_exclusive_pmp_access_while_executing;
+    use_invariant inv_nonowner_access_requires_share).
+Qed.
 
-Lemma p_l6 : forall e h, state s' e = STOPPED ->
+Lemma step_preserves_no_access_after_interrupt_or_exit : forall e h,
+  state s' e = STOPPED ->
   lastStop s' e = K_invol \/ lastStop s' e = K_exit ->
   share s' e = SH_NONE /\ pmp s' e h = P_NONE.
-Proof. destruct Hst; crush ltac:(L1a; L1b; L4; L6). Qed.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_exclusive_pmp_access_while_executing;
+    use_invariant inv_no_access_after_interrupt_or_exit).
+Qed.
 
-Lemma p_l7 : forall e, phase s' e = ZEROED -> share s' e <> SH_RW -> mem s' e = Zero.
-Proof. destruct Hst; crush ltac:(L1a; L1b; L5; L7). Qed.
+Lemma step_preserves_zeroed_contents_without_write_share : forall e,
+  phase s' e = ZEROED -> share s' e <> SH_RW -> mem s' e = Zero.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_nonowner_access_requires_share;
+    use_invariant inv_zeroed_contents_without_write_share).
+Qed.
 
-Lemma p_l8a : forall e, state s' e = FRESH -> lastStop s' e = K_none.
-Proof. destruct Hst; crush ltac:(L1a; L1b; L8a). Qed.
+Lemma step_preserves_fresh_has_no_previous_stop : forall e,
+  state s' e = FRESH -> lastStop s' e = K_none.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_fresh_has_no_previous_stop).
+Qed.
 
-Lemma p_l8b : forall e,
+Lemma step_preserves_write_share_pending_entry : forall e,
   state s' e = FRESH \/ state s' e = STOPPED \/
   (state s' e = RUNNING /\ phase s' e <> IDLE) ->
   lastStop s' e = K_none \/ lastStop s' e = K_share_rw ->
   share s' e = SH_RW.
-Proof. destruct Hst; crush ltac:(L1a; L1b; L8a; L8b). Qed.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_fresh_has_no_previous_stop;
+    use_invariant inv_write_share_pending_entry).
+Qed.
 
-Lemma p_l8c : forall e, state s' e = STOPPED \/ state s' e = RUNNING ->
-  KeepKind (lastStop s' e) -> share s' e <> SH_RW.
-Proof. destruct Hst; crush ltac:(L8a; L8c). Qed.
+Lemma step_preserves_nonwritable_stop_excludes_write_share : forall e,
+  state s' e = STOPPED \/ state s' e = RUNNING ->
+  stop_without_write_grant (lastStop s' e) -> share s' e <> SH_RW.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_fresh_has_no_previous_stop;
+    use_invariant inv_nonwritable_stop_excludes_write_share).
+Qed.
 
-Lemma p_l9 : forall e, share s' e = SH_RW -> state s' e <> INVALID ->
+Lemma step_preserves_write_share_metadata_matches_source : forall e,
+  share s' e = SH_RW -> state s' e <> INVALID ->
   meta s' e = sentMeta s' e.
-Proof. destruct Hst; crush ltac:(L1b; L9). Qed.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_write_share_metadata_matches_source).
+Qed.
 
-Lemma p_l10 : forall e,
+Lemma step_preserves_contents_match_stop_snapshot : forall e,
   state s' e = STOPPED \/ (state s' e = RUNNING /\ phase s' e <> IDLE) ->
-  KeepKind (lastStop s' e) -> mem s' e = snap s' e.
-Proof. destruct Hst; crush ltac:(L1a; L1b; L5; L8a; L8c; L10). Qed.
+  stop_without_write_grant (lastStop s' e) -> mem s' e = snap s' e.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_nonowner_access_requires_share;
+    use_invariant inv_fresh_has_no_previous_stop;
+    use_invariant inv_nonwritable_stop_excludes_write_share;
+    use_invariant inv_contents_match_stop_snapshot).
+Qed.
 
 Lemma inv_step : Inv s'.
 Proof.
   constructor.
-  - exact p_l1a. - exact p_l1b. - exact p_l2. - exact p_l3. - exact p_l4. - exact p_l5. - exact p_l6. - exact p_l7. - exact p_l8a. - exact p_l8b. - exact p_l8c. - exact p_l9. - exact p_l10.
+  - exact step_preserves_context_identifies_runner.
+  - exact step_preserves_runner_phase_and_context.
+  - exact step_preserves_no_pmp_access_when_fresh.
+  - exact step_preserves_no_pmp_access_during_validation.
+  - exact step_preserves_exclusive_pmp_access_while_executing.
+  - exact step_preserves_nonowner_access_requires_share.
+  - exact step_preserves_no_access_after_interrupt_or_exit.
+  - exact step_preserves_zeroed_contents_without_write_share.
+  - exact step_preserves_fresh_has_no_previous_stop.
+  - exact step_preserves_write_share_pending_entry.
+  - exact step_preserves_nonwritable_stop_excludes_write_share.
+  - exact step_preserves_write_share_metadata_matches_source.
+  - exact step_preserves_contents_match_stop_snapshot.
 Qed.
 
 End Preservation.
@@ -491,7 +582,7 @@ Proof.
   - eapply inv_step; eassumption.
 Qed.
 
-(** ** Intermediate properties and E1, for every reachable state *)
+(** ** Permissions and contents in reachable states *)
 
 Section StateProperties.
 
@@ -500,92 +591,91 @@ Hypothesis R : reachable s.
 
 Let Hinv : Inv s := inv_reachable s R.
 
-(** L1: a hart that runs or enters an enclave is its runner, and the
+(** A hart that runs or enters an enclave is its runner, and the
     enclave is running. *)
-Theorem L1_RunnerConsistent : forall e h,
+Theorem context_identifies_running_enclave_and_runner : forall e h,
   ctx s h = Enc e \/ ctx s h = Sm e ->
   state s e = RUNNING /\ runner s e = Some h.
 Proof.
-  intros e h H. pose proof (i_l1a s Hinv e h H) as Hr.
-  destruct (i_l1b s Hinv e h Hr). auto.
+  intros e h H. pose proof (inv_context_identifies_runner s Hinv e h H) as Hr.
+  destruct (inv_runner_phase_and_context s Hinv e h Hr). auto.
 Qed.
 
-(** L2: right after creation, no hart has a permission. *)
-Theorem L2_InitialProtection : forall e h,
+(** Right after creation, no hart has a permission. *)
+Theorem no_pmp_access_when_fresh : forall e h,
   state s e = FRESH -> pmp s e h = P_NONE.
-Proof. exact (i_l2 s Hinv). Qed.
+Proof. exact (inv_no_pmp_access_when_fresh s Hinv). Qed.
 
-(** L3: during validation, no hart has a permission. *)
-Theorem L3_NoAccessDuringValidation : forall e h,
+(** During validation, no hart has a permission. *)
+Theorem no_pmp_access_during_validation : forall e h,
   phase s e = VALIDATING -> pmp s e h = P_NONE.
-Proof. exact (i_l3 s Hinv). Qed.
+Proof. exact (inv_no_pmp_access_during_validation s Hinv). Qed.
 
-(** L4: while an enclave runs, its hart has read-write permission and no
-    other hart has any.  This is [i_l4] with the quantifier over [h2] moved
-    inside. *)
-Theorem L4_ExclusiveWhileRunning : forall e h,
+(** While an enclave runs, its hart has read-write permission and no
+    other hart has any. *)
+Theorem exclusive_pmp_access_while_executing : forall e h,
   ctx s h = Enc e ->
   pmp s e h = P_RW /\ forall h2, h2 <> h -> pmp s e h2 = P_NONE.
 Proof.
   intros e h H. split.
-  - exact (proj1 (i_l4 s Hinv e h h H)).
-  - intros h2. exact (proj2 (i_l4 s Hinv e h h2 H)).
+  - exact (proj1 (inv_exclusive_pmp_access_while_executing s Hinv e h h H)).
+  - intros h2. exact (proj2 (inv_exclusive_pmp_access_while_executing s Hinv e h h2 H)).
 Qed.
 
-(** L5: a hart that does not run the enclave has at most the permission
-    that the sharing state grants.  [i_l5] states the same order by
+(** A hart that does not run the enclave has at most the permission
+    that the sharing state grants.  [inv_nonowner_access_requires_share] states the same order by
     equations; the proof checks the nine pairs of values. *)
-Theorem L5_OnlyExplicitGrant : forall e h,
+Theorem nonowner_permission_bounded_by_share : forall e h,
   ctx s h <> Enc e -> state s e <> INVALID ->
   PermLeq (pmp s e h) (HostPerm (share s e)).
 Proof.
-  intros e h H1 H2. destruct (i_l5 s Hinv e h H1 H2) as [Ha Hb].
+  intros e h H1 H2. destruct (inv_nonowner_access_requires_share s Hinv e h H1 H2) as [Ha Hb].
   destruct (pmp s e h), (share s e); cbn; try exact Logic.I; exfalso;
     first [ apply Ha; congruence | pose proof (Hb eq_refl); congruence ].
 Qed.
 
-(** L6: after an involuntary stop or an exit, the ADM is not shared and no
+(** After an involuntary stop or an exit, the ADM is not shared and no
     hart has a permission. *)
-Theorem L6_NoGrantWithoutShare : forall e h,
+Theorem no_access_after_interrupt_or_exit : forall e h,
   state s e = STOPPED -> lastStop s e = K_invol \/ lastStop s e = K_exit ->
   share s e = SH_NONE /\ pmp s e h = P_NONE.
-Proof. exact (i_l6 s Hinv). Qed.
+Proof. exact (inv_no_access_after_interrupt_or_exit s Hinv). Qed.
 
-(** L7: after zeroing, the contents are zero unless the ADM is shared
+(** After zeroing, the contents are zero unless the ADM is shared
     writable. *)
-Theorem L7_ZeroedBeforeRelease : forall e,
+Theorem zeroed_contents_without_write_share : forall e,
   phase s e = ZEROED -> share s e <> SH_RW -> mem s e = Zero.
-Proof. exact (i_l7 s Hinv). Qed.
+Proof. exact (inv_zeroed_contents_without_write_share s Hinv). Qed.
 
-(** L8: after creation and after a writable share, the sharing state stays
-    writable until the enclave is entered.  This is [i_l8b]: a kind of
-    stop outside [KeepKind] is [K_none] or [K_share_rw]. *)
-Theorem L8_PendingValidation : forall e,
+(** After creation and after a writable share, the sharing state stays
+    writable until the enclave is entered.  This is [inv_write_share_pending_entry]: a kind of
+    stop outside [stop_without_write_grant] is [K_none] or [K_share_rw]. *)
+Theorem write_share_pending_entry : forall e,
   state s e = FRESH \/ state s e = STOPPED \/
   (state s e = RUNNING /\ phase s e <> IDLE) ->
-  ~ KeepKind (lastStop s e) -> share s e = SH_RW.
+  ~ stop_without_write_grant (lastStop s e) -> share s e = SH_RW.
 Proof.
-  intros e Hst Hk. apply (i_l8b s Hinv e Hst).
-  unfold KeepKind in Hk. destruct (lastStop s e); auto; exfalso; apply Hk; auto.
+  intros e Hst Hk. apply (inv_write_share_pending_entry s Hinv e Hst).
+  unfold stop_without_write_grant in Hk. destruct (lastStop s e); auto; exfalso; apply Hk; auto.
 Qed.
 
-(** L9: during a writable share, the metadata the SM holds is the one from
+(** During a writable share, the metadata the SM holds is the one from
     a legitimate source. *)
-Theorem L9_FreshMetadata : forall e,
+Theorem write_share_metadata_matches_source : forall e,
   share s e = SH_RW -> state s e <> INVALID -> meta s e = sentMeta s e.
-Proof. exact (i_l9 s Hinv). Qed.
+Proof. exact (inv_write_share_metadata_matches_source s Hinv). Qed.
 
-(** L10: unless write access was granted, the contents while stopped and
+(** Unless write access was granted, the contents while stopped and
     while being resumed are those at the stop. *)
-Theorem L10_ContentsPreserved : forall e,
+Theorem contents_match_stop_snapshot : forall e,
   state s e = STOPPED \/ (state s e = RUNNING /\ phase s e <> IDLE) ->
-  KeepKind (lastStop s e) -> mem s e = snap s e.
-Proof. exact (i_l10 s Hinv). Qed.
+  stop_without_write_grant (lastStop s e) -> mem s e = snap s e.
+Proof. exact (inv_contents_match_stop_snapshot s Hinv). Qed.
 
-(** E1 (confidentiality): a hart other than the owner has a permission
-    only within what the enclave shared.  The four parts are L5, the
-    second half of L4, L6 and L7. *)
-Theorem E1_Confidentiality : forall e h,
+(** Confidentiality: a hart other than the owner has a permission
+    only within what the enclave shared.  The remaining clauses cover exclusive access,
+    involuntary stops and exits, and zeroing. *)
+Theorem adm_confidentiality : forall e h,
   (ctx s h <> Enc e -> state s e <> INVALID ->
    PermLeq (pmp s e h) (HostPerm (share s e))) /\
   (ctx s h = Enc e -> forall h2, h2 <> h -> pmp s e h2 = P_NONE) /\
@@ -593,17 +683,18 @@ Theorem E1_Confidentiality : forall e h,
    share s e = SH_NONE /\ pmp s e h = P_NONE) /\
   (phase s e = ZEROED -> share s e <> SH_RW -> mem s e = Zero).
 Proof.
-  intros e h. repeat split.
-  - exact (L5_OnlyExplicitGrant e h).
-  - intro H. exact (proj2 (L4_ExclusiveWhileRunning e h H)).
-  - exact (proj1 (L6_NoGrantWithoutShare e h H H0)).
-  - exact (proj2 (L6_NoGrantWithoutShare e h H H0)).
-  - exact (L7_ZeroedBeforeRelease e).
+  intros e h. split.
+  - exact (nonowner_permission_bounded_by_share e h).
+  - split.
+    + intro Hexecuting. exact (proj2 (exclusive_pmp_access_while_executing e h Hexecuting)).
+    + split.
+      * exact (no_access_after_interrupt_or_exit e h).
+      * exact (zeroed_contents_without_write_share e).
 Qed.
 
 End StateProperties.
 
-(** ** E1 and E2 at the entry into the enclave
+(** ** Permissions and contents at enclave entry
 
     A step from [s] to [s'] enters enclave [e] on hart [h] when
     [ctx s h <> Enc e] and [ctx s' h = Enc e]. *)
@@ -624,59 +715,64 @@ Lemma enter_from_validation : forall e h,
   phase s e = VALIDATING /\ state s e = RUNNING /\ mem s' e = mem s e /\
   (share s e <> SH_RW \/ WFo (mem s e) (meta s e)).
 Proof.
-  intros e h Hn He. pose proof (i_l1a s Hinv) as A. pose proof (i_l1b s Hinv) as B.
+  intros e h Hn He.
+  pose proof (inv_context_identifies_runner s Hinv) as Hcontext_runner.
+  pose proof (inv_runner_phase_and_context s Hinv) as Hrunner_context.
   destruct Hst; unfold_all; unfold updE, updH in *; cbn in *; cases;
     try congruence; try contradiction.
   all: match goal with He : Enc _ = Enc _ |- _ => injection He as ?; subst end.
   all: match goal with
-       | Hr : runner s ?e = Some ?h |- _ => destruct (B e h Hr) as [? _]
+       | Hr : runner s ?e = Some ?h |- _ => destruct (Hrunner_context e h Hr) as [? _]
        end.
   all: repeat split; auto.
 Qed.
 
-(** E1 (at entry): no hart holds a permission when the enclave is entered.
-    The step leaves the validation phase, where L3 applies. *)
-Theorem E1_RevokedBeforeEnter : forall e h,
+(** Immediately before entry every hart lacks PMP access to the ADM,
+    because the step leaves the validation phase. *)
+Theorem no_pmp_access_before_entry : forall e h,
   ctx s h <> Enc e -> ctx s' h = Enc e ->
   forall h2, pmp s e h2 = P_NONE.
 Proof.
-  intros e h Hn He h2. destruct (enter_from_validation e h Hn He) as [Hp _].
-  exact (i_l3 s Hinv e h2 Hp).
+  intros e h Hbefore Hafter hart.
+  destruct (enter_from_validation e h Hbefore Hafter) as [Hvalidating _].
+  exact (inv_no_pmp_access_during_validation s Hinv e hart Hvalidating).
 Qed.
 
-(** E2 (integrity): the contents the enclave finds when it is entered are
+(** Integrity: the contents the enclave finds when it is entered are
     the ones it left, or the ones the SM validated.
 
     The proof is by cases on the kind of the most recent stop.  For a kind
-    in [KeepKind] the contents are those at the stop (L10).  For the other
-    two the sharing state is writable (L8), so the step validated the
-    contents, against the metadata from a legitimate source (L9).
+    in [stop_without_write_grant] the contents are those at the stop.  For the other
+    two the sharing state is writable, so the step validated the
+    contents, against the metadata from a legitimate source.
 
-    The theorem says that the contents were validated, not what validated
-    contents satisfy: [WF] is arbitrary. *)
-Theorem E2_Integrity : forall e h,
+    In the validation case, the contents satisfy [WF] for the supplied
+    metadata. The model leaves [WF] arbitrary. *)
+Theorem entry_contents_preserved_or_validated : forall e h,
   ctx s h <> Enc e -> ctx s' h = Enc e ->
   mem s' e = mem s e /\
-  ((KeepKind (lastStop s e) /\ mem s e = snap s e) \/
+  ((stop_without_write_grant (lastStop s e) /\ mem s e = snap s e) \/
    WFo (mem s e) (sentMeta s e)).
 Proof.
-  intros e h Hn He.
-  destruct (enter_from_validation e h Hn He) as [Hp [Hs [Hm Hw]]].
-  split; [exact Hm|].
-  assert (Hst' : state s e = STOPPED \/ (state s e = RUNNING /\ phase s e <> IDLE)).
-  { right. split; [exact Hs|congruence]. }
-  assert (Hst2 : state s e = FRESH \/ state s e = STOPPED \/
+  intros e h Hbefore Hafter.
+  destruct (enter_from_validation e h Hbefore Hafter) as [Hvalidating [Hrunning [Hcontents Hvalidation]]].
+  split; [exact Hcontents|].
+  assert (Hstopped_or_entering : state s e = STOPPED \/ (state s e = RUNNING /\ phase s e <> IDLE)).
+  { right. split; [exact Hrunning|congruence]. }
+  assert (Hbefore_entry : state s e = FRESH \/ state s e = STOPPED \/
                  (state s e = RUNNING /\ phase s e <> IDLE)).
-  { right. exact Hst'. }
-  destruct (lastStop s e) eqn:K.
+  { right. exact Hstopped_or_entering. }
+  destruct (lastStop s e) eqn:Hlast_stop.
   (* K_none, K_share_rw: validated *)
   1,4: right;
-       assert (Hrw : share s e = SH_RW) by (apply (i_l8b s Hinv e Hst2); rewrite K; auto);
-       destruct Hw as [Hw|Hw]; [contradiction|];
-       rewrite <- (i_l9 s Hinv e Hrw); [exact Hw|congruence].
+       assert (Hwritable : share s e = SH_RW) by
+         (apply (inv_write_share_pending_entry s Hinv e Hbefore_entry); rewrite Hlast_stop; auto);
+       destruct Hvalidation as [Hvalidation|Hvalidation]; [contradiction|];
+       rewrite <- (inv_write_share_metadata_matches_source s Hinv e Hwritable); [exact Hvalidation|congruence].
   (* the other kinds: left as they were *)
-  all: left; assert (Hk : KeepKind (lastStop s e)) by (rewrite K; unfold KeepKind; auto);
-       split; [rewrite <- K; exact Hk|exact (i_l10 s Hinv e Hst' Hk)].
+  all: left; assert (Hno_write_grant : stop_without_write_grant (lastStop s e)) by
+         (rewrite Hlast_stop; unfold stop_without_write_grant; auto);
+       split; [rewrite <- Hlast_stop; exact Hno_write_grant|exact (inv_contents_match_stop_snapshot s Hinv e Hstopped_or_entering Hno_write_grant)].
 Qed.
 
 End StepProperties.

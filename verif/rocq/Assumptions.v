@@ -1,27 +1,27 @@
-(** No theorem of [ADM] and [ADMRegions] depends on an axiom: each command
-    below must report "Closed under the global context". *)
+(** Check the global axioms of the theorems listed below. Each command
+    should report "Closed under the global context". *)
 
 From ADMVerif Require Import ADM ADMRegions.
 
 Print Assumptions inv_reachable.
-Print Assumptions L1_RunnerConsistent.
-Print Assumptions L2_InitialProtection.
-Print Assumptions L3_NoAccessDuringValidation.
-Print Assumptions L4_ExclusiveWhileRunning.
-Print Assumptions L5_OnlyExplicitGrant.
-Print Assumptions L6_NoGrantWithoutShare.
-Print Assumptions L7_ZeroedBeforeRelease.
-Print Assumptions L8_PendingValidation.
-Print Assumptions L9_FreshMetadata.
-Print Assumptions L10_ContentsPreserved.
-Print Assumptions E1_Confidentiality.
-Print Assumptions E1_RevokedBeforeEnter.
-Print Assumptions E2_Integrity.
+Print Assumptions context_identifies_running_enclave_and_runner.
+Print Assumptions no_pmp_access_when_fresh.
+Print Assumptions no_pmp_access_during_validation.
+Print Assumptions exclusive_pmp_access_while_executing.
+Print Assumptions nonowner_permission_bounded_by_share.
+Print Assumptions no_access_after_interrupt_or_exit.
+Print Assumptions zeroed_contents_without_write_share.
+Print Assumptions write_share_pending_entry.
+Print Assumptions write_share_metadata_matches_source.
+Print Assumptions contents_match_stop_snapshot.
+Print Assumptions adm_confidentiality.
+Print Assumptions no_pmp_access_before_entry.
+Print Assumptions entry_contents_preserved_or_validated.
 
-Print Assumptions step_cases.
-Print Assumptions reachableR_inv.
-Print Assumptions K1_RegionsDisjoint_holds.
-Print Assumptions K_RegionsFollowLifecycle_holds.
-Print Assumptions K2_SMNotShadowed.
-Print Assumptions K_EPMIsolated.
-Print Assumptions K_ADMPermFaithful.
+Print Assumptions step_cases_by_enclave_lifecycle.
+Print Assumptions reachable_region_state_satisfies_adm_invariant.
+Print Assumptions reachable_regions_disjoint.
+Print Assumptions reachable_regions_empty_iff_invalid.
+Print Assumptions reachable_sm_excludes_enclave_entries.
+Print Assumptions reachable_epm_entry_permission_unique.
+Print Assumptions reachable_adm_entry_permission_matches_pmp.

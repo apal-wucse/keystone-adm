@@ -4,9 +4,11 @@
 
 | ファイル | 行数 | 内容 | この文書 |
 |---|---|---|---|
-| `ADM.v` | 684 | 設計モデル、不変条件、中間の性質 L1〜L10、機密性 E1、完全性 E2 | 1節 |
+| `ADM.v` | 780 | 設計モデル、不変条件、中間の性質 L1〜L10、機密性 E1、完全性 E2 | 1節 |
 | `ADMRegions.v` | 319 | 領域の配置を加えたモデル。前提 K1・K2 の裏付け | 2節 |
-| `Assumptions.v` | 27 | どの定理も公理に依存しないことの検査 | 3節 |
+| `Assumptions.v` | 27 | 列挙した定理が依存する公理の検査 | 3節 |
+
+文書 ID と現行の Rocq 名の対応は [付録 B の索引](#付録-b-名前の索引) にまとめた。たとえば、進入直前の E1 は `no_pmp_access_before_entry`、E2 は `entry_contents_preserved_or_validated` を参照する。
 
 この文書の読み方は次のとおり。
 
@@ -37,13 +39,13 @@ reachable                到達可能な状態                                1.
    │
 Inv                      13条件の不変条件                              1.11節
    │   inv_init          初期状態で成り立つ                            1.13節
-   │   inv_step          どの遷移でも保たれる（p_l1a 〜 p_l10）        1.14節
+   │   inv_step          どの遷移でも保たれる（step_preserves_context_identifies_runner 〜 step_preserves_contents_match_stop_snapshot）        1.14節
    ▼
 inv_reachable            到達可能なすべての状態で Inv が成り立つ       1.15節
-   ├── L1 〜 L10、E1_Confidentiality       状態についての定理          1.16節
+   ├── L1 〜 L10、adm_confidentiality       状態についての定理          1.16節
    └── enter_from_validation               進入は検証の段階からだけ    1.17節
-          ├── E1_RevokedBeforeEnter        進入時の E1
-          └── E2_Integrity                 E2
+          ├── no_pmp_access_before_entry        進入時の E1
+          └── entry_contents_preserved_or_validated                 E2
 ```
 
 帰納法を使うのは `inv_reachable`（到達可能性についての帰納法）だけである。それより下の定理は、`Inv` の条件を組み合わせて導く。
@@ -92,28 +94,28 @@ inv_reachable            到達可能なすべての状態で Inv が成り立�
 
 | 行 | 内容 | 節 |
 |---|---|---|
-| 1〜21 | ファイル冒頭のコメント | 1.1 |
-| 23〜35 | パラメータ | 1.2 |
-| 37〜51 | 列挙型 | 1.3 |
-| 53〜66 | 状態 `St` | 1.4 |
-| 68〜98 | 補助の関数 | 1.5 |
-| 100〜104 | 初期状態 `init` | 1.6 |
-| 106〜186 | 遷移後の状態 `do_*` | 1.7 |
-| 188〜190 | 敵対者 `Adversarial` | 1.8 |
-| 192〜246 | 遷移関係 `step` | 1.9 |
-| 248〜251 | 到達可能性 `reachable` | 1.10 |
-| 253〜300 | 不変条件 `Inv` | 1.11 |
-| 302〜388 | 証明の自動化（`Ltac`） | 1.12 |
-| 390〜395 | `inv_init` | 1.13 |
-| 397〜484 | 保存（`p_l1a` 〜 `p_l10`、`inv_step`） | 1.14 |
-| 486〜492 | `inv_reachable` | 1.15 |
-| 494〜604 | 状態の性質（L1〜L10、E1） | 1.16 |
-| 606〜682 | 遷移の性質（進入時の E1、E2） | 1.17 |
-| 684 | セクションの終わり | 1.18 |
+| 1〜19 | ファイル冒頭のコメント | 1.1 |
+| 21〜33 | パラメータ | 1.2 |
+| 35〜49 | 列挙型 | 1.3 |
+| 51〜64 | 状態 `St` | 1.4 |
+| 66〜96 | 補助の関数 | 1.5 |
+| 98〜102 | 初期状態 `init` | 1.6 |
+| 104〜184 | 遷移後の状態 `do_*` | 1.7 |
+| 186〜188 | 敵対者 `Adversarial` | 1.8 |
+| 190〜244 | 遷移関係 `step` | 1.9 |
+| 246〜249 | 到達可能性 `reachable` | 1.10 |
+| 251〜309 | 不変条件 `Inv` | 1.11 |
+| 311〜397 | 証明の自動化（`Ltac`） | 1.12 |
+| 399〜404 | `inv_init` | 1.13 |
+| 406〜575 | 保存（`step_preserves_context_identifies_runner` 〜 `step_preserves_contents_match_stop_snapshot`、`inv_step`） | 1.14 |
+| 577〜583 | `inv_reachable` | 1.15 |
+| 585〜695 | 状態の性質（L1〜L10、E1） | 1.16 |
+| 697〜778 | 遷移の性質（進入時の E1、E2） | 1.17 |
+| 780 | セクションの終わり | 1.18 |
 
 ### 1.1 ファイル冒頭のコメント
 
-**`ADM.v` 1〜21 行**
+**`ADM.v` 1〜19 行**
 
 ```coq
 (** * Confidentiality and integrity of the Additional Data Memory (ADM)
@@ -122,18 +124,16 @@ inv_reachable            到達可能なすべての状態で Inv が成り立�
     The Security Monitor (SM) protects it with the PMP and validates its
     contents before the enclave is entered.  The SM, the enclaves and the
     adversary are modelled as a transition system, and two properties are
-    proved for every reachable state:
+    proved for reachable states and steps from them:
 
-    - E1 (confidentiality): a hart other than the owner has a permission
-      only within what the enclave shared ([E1_Confidentiality]), and none
-      when the enclave is entered ([E1_RevokedBeforeEnter]).
-    - E2 (integrity): the contents the enclave finds when it is entered are
-      the ones it left, or the ones the SM validated ([E2_Integrity]).  The
-      two cases are exhaustive.
+    - Confidentiality: a hart other than the owner has a permission
+      only within what the enclave shared ([adm_confidentiality]), and none
+      immediately before entry ([no_pmp_access_before_entry]).
+    - Integrity: the contents the enclave finds when it is entered are
+      the ones it left, or the ones the SM validated
+      ([entry_contents_preserved_or_validated]).
 
-    The proof goes through an inductive invariant [Inv].  Its clauses
-    [i_l1a], ..., [i_l10] give the intermediate properties L1-L10, and E1
-    and E2 follow from these.
+    Both properties follow from the inductive invariant [Inv].
 
     The theorems hold for any number of harts and enclaves, any ADM
     contents and metadata, and any validation predicate [WF]. *)
@@ -143,20 +143,20 @@ inv_reachable            到達可能なすべての状態で Inv が成り立�
 
 - ADM は、エンクレーブがホストと共有できるメモリ領域である。SM が PMP で保護し、エンクレーブに入る前に内容を検証する。
 - SM、エンクレーブ、敵対者の動きを遷移系として書き、到達可能なすべての状態について E1（機密性）と E2（完全性）を証明する。E2 の2つの場合は、すべての場合を尽くす。
-- 証明は帰納的な不変条件 `Inv` による。その条件 `i_l1a` 〜 `i_l10` が中間の性質 L1〜L10 を与え、E1 と E2 はそこから導く。
+- 証明は帰納的な不変条件 `Inv` による。その条件 `inv_context_identifies_runner` 〜 `inv_contents_match_stop_snapshot` が中間の性質 L1〜L10 を与え、E1 と E2 はそこから導く。
 - 定理は、hart とエンクレーブの数、ADM の内容とメタデータ、検証の述語 `WF` によらず成り立つ。
 
 ### 1.2 パラメータ
 
-**`ADM.v` 23 行**
+**`ADM.v` 21 行**
 
 ```coq
 Section ADM.
 ```
 
-セクション `ADM` を始める。終わりは 684 行である。この間で宣言するパラメータは、セクションを閉じると各定理の「すべての〜について」になる（1.18節）。
+セクション `ADM` を始める。終わりは 780 行である。この間で宣言するパラメータは、セクションを閉じると各定理の「すべての〜について」になる（1.18節）。
 
-**`ADM.v` 25〜29 行**
+**`ADM.v` 23〜27 行**
 
 ```coq
 (** Harts, enclave IDs, ADM contents and metadata.  Only decidable equality
@@ -177,7 +177,7 @@ Hypothesis eid_eq_dec : forall x y : EID, {x = y} + {x <> y}.
 
 4つの型は任意である。要素がいくつあるか、有限かどうかも仮定しない。仮定するのは、hart とエンクレーブ ID について、等しいかどうかを判定できることだけである。この判定は、関数を1点だけ書き換える `updE`、`updH`（1.5節）で使う。`Data` と `Meta` には何も仮定しない。
 
-**`ADM.v` 31〜35 行**
+**`ADM.v` 29〜33 行**
 
 ```coq
 (** The contents of a zeroed ADM. *)
@@ -196,7 +196,7 @@ Variable WF : Data -> Meta -> Prop.
 
 ### 1.3 列挙型
 
-**`ADM.v` 37〜51 行**
+**`ADM.v` 35〜49 行**
 
 ```coq
 (** Lifecycle state of an enclave. *)
@@ -231,7 +231,7 @@ Inductive Ctx := Host | Enc (e : EID) | Sm (e : EID).
 
 ### 1.4 状態
 
-**`ADM.v` 53〜66 行**
+**`ADM.v` 51〜64 行**
 
 ```coq
 Record St := mkSt {
@@ -272,7 +272,7 @@ Record St := mkSt {
 
 ### 1.5 補助の関数
 
-**`ADM.v` 68〜72 行**
+**`ADM.v` 66〜70 行**
 
 ```coq
 (** [f] with its value at [e] (at [h]) replaced by [v]. *)
@@ -286,7 +286,7 @@ Definition updH {A} (f : Hart -> A) (h : Hart) (v : A) : Hart -> A :=
 
 遷移後の状態（1.7節）は、すべてこの2つで書く。証明では、`updE` を展開して `x = e` の場合と `x <> e` の場合に分ける（1.12節の `cases`）。
 
-**`ADM.v` 74〜76 行**
+**`ADM.v` 72〜74 行**
 
 ```coq
 (** The permission that a sharing state grants. *)
@@ -296,7 +296,7 @@ Definition HostPerm (sh : Share) : Perm :=
 
 `HostPerm` は、共有状態を、それがホストに許す権限に対応させる。`SH_NONE` は `P_NONE`、`SH_RONLY` は `P_R`、`SH_RW` は `P_RW` である。
 
-**`ADM.v` 78〜86 行**
+**`ADM.v` 76〜84 行**
 
 ```coq
 (** The order [P_NONE <= P_R <= P_RW]. *)
@@ -314,15 +314,15 @@ Definition PermLeq (p q : Perm) : Prop :=
 
 | 行 | `p` | `q` | 値 | 理由 |
 |---|---|---|---|---|
-| 81 | `P_NONE` | 何でも | `True` | `P_NONE` は最小 |
-| 82 | `P_R` | `P_NONE` | `False` | `P_R` は `P_NONE` より大きい |
-| 83 | `P_R` | それ以外 | `True` | `P_R ≤ P_R`、`P_R ≤ P_RW` |
-| 84 | `P_RW` | `P_RW` | `True` | |
-| 85 | `P_RW` | それ以外 | `False` | `P_RW` は最大 |
+| 79 | `P_NONE` | 何でも | `True` | `P_NONE` は最小 |
+| 80 | `P_R` | `P_NONE` | `False` | `P_R` は `P_NONE` より大きい |
+| 81 | `P_R` | それ以外 | `True` | `P_R ≤ P_R`、`P_R ≤ P_RW` |
+| 82 | `P_RW` | `P_RW` | `True` | |
+| 83 | `P_RW` | それ以外 | `False` | `P_RW` は最大 |
 
-`PermLeq` は定理 L5 と E1 の主張でだけ使う。不変条件では、同じ内容を等式と不等式で書く（1.11節の `i_l5`）。
+`PermLeq` は定理 L5 と E1 の主張でだけ使う。不変条件では、同じ内容を等式と不等式で書く（1.11節の `inv_nonowner_access_requires_share`）。
 
-**`ADM.v` 88〜90 行**
+**`ADM.v` 86〜88 行**
 
 ```coq
 (** Validation against optional metadata; it fails when there is none. *)
@@ -332,7 +332,7 @@ Definition WFo (d : Data) (m : option Meta) : Prop :=
 
 `WFo` は、`WF` を「メタデータがないかもしれない」場合に広げたものである。メタデータが `Some m` なら `WF d m`、`None` なら `False` である。つまり、メタデータがなければ検証は通らない。
 
-**`ADM.v` 92〜98 行**
+**`ADM.v` 90〜96 行**
 
 ```coq
 (** The kind of a stop with sharing state [sh]. *)
@@ -348,7 +348,7 @@ Definition kind_of (sh : Share) : StopKind :=
 
 ### 1.6 初期状態
 
-**`ADM.v` 100〜104 行**
+**`ADM.v` 98〜102 行**
 
 ```coq
 (** Initial state: no enclave exists and no hart has a permission. *)
@@ -376,7 +376,7 @@ Definition init : St :=
 
 ### 1.7 遷移後の状態
 
-**`ADM.v` 106〜109 行**
+**`ADM.v` 104〜107 行**
 
 ```coq
 (** ** Post-states of the transitions
@@ -385,13 +385,13 @@ Definition init : St :=
     before it.  The guards are in [step] below. *)
 ```
 
-ここから 186 行までは、各遷移の「遷移後の状態」を、遷移前の状態 `s` から作る関数である。どれも `mkSt` に 11 個の値を渡す。値が `state s` のように元のフィールドそのままなら、そのフィールドは変わらない。`updE (state s) e v` なら、エンクレーブ `e` の値だけが `v` になる。
+ここから 184 行までは、各遷移の「遷移後の状態」を、遷移前の状態 `s` から作る関数である。どれも `mkSt` に 11 個の値を渡す。値が `state s` のように元のフィールドそのままなら、そのフィールドは変わらない。`updE (state s) e v` なら、エンクレーブ `e` の値だけが `v` になる。
 
 これらの関数は「どう変わるか」だけを書く。「いつ起きてよいか」（前提）は `step`（1.9節）が書く。
 
 #### `do_create`（作成）
 
-**`ADM.v` 111〜115 行**
+**`ADM.v` 109〜113 行**
 
 ```coq
 Definition do_create (s : St) (e : EID) (d : Data) (m0 : Meta) : St :=
@@ -423,7 +423,7 @@ Definition do_create (s : St) (e : EID) (d : Data) (m0 : Meta) : St :=
 
 #### `do_begin`（実行・再開の要求）
 
-**`ADM.v` 117〜122 行**
+**`ADM.v` 115〜120 行**
 
 ```coq
 (** Hart [h] asks to run ([p = VALIDATING]) or to resume ([p = REVOKING])
@@ -447,7 +447,7 @@ Definition do_begin (s : St) (h : Hart) (e : EID) (p : Phase) : St :=
 
 #### `do_revoke_step`、`do_revoke_done`（回収）
 
-**`ADM.v` 124〜127 行**
+**`ADM.v` 122〜125 行**
 
 ```coq
 Definition do_revoke_step (s : St) (h : Hart) (e : EID) : St :=
@@ -458,7 +458,7 @@ Definition do_revoke_step (s : St) (h : Hart) (e : EID) : St :=
 
 `do_revoke_step s h e` は、hart `h` が持つ `e` の ADM への権限を取り上げた後の状態である。変わるのは `pmp` だけである。`updE (pmp s) e (updH (pmp s e) h P_NONE)` は、`e` の行のうち `h` の欄だけを `P_NONE` にする。
 
-**`ADM.v` 129〜131 行**
+**`ADM.v` 127〜129 行**
 
 ```coq
 Definition do_revoke_done (s : St) (e : EID) : St :=
@@ -472,7 +472,7 @@ Definition do_revoke_done (s : St) (e : EID) : St :=
 
 #### `do_validate_pass`（検証を通って進入）
 
-**`ADM.v` 133〜138 行**
+**`ADM.v` 131〜136 行**
 
 ```coq
 (** Hart [h] enters enclave [e].  The contents are left as they are. *)
@@ -497,7 +497,7 @@ Definition do_validate_pass (s : St) (e : EID) (h : Hart) : St :=
 
 #### `do_validate_fail`（検証の失敗）
 
-**`ADM.v` 140〜144 行**
+**`ADM.v` 138〜142 行**
 
 ```coq
 Definition do_validate_fail (s : St) (e : EID) (h : Hart) : St :=
@@ -520,7 +520,7 @@ Definition do_validate_fail (s : St) (e : EID) (h : Hart) : St :=
 
 #### `do_stop`（停止）
 
-**`ADM.v` 146〜161 行**
+**`ADM.v` 144〜159 行**
 
 ```coq
 (** Enclave [e] stops on hart [h] with sharing state [sh], metadata [m]
@@ -550,9 +550,9 @@ Definition do_stop (s : St) (h : Hart) (e : EID) (sh : Share)
 | 3 | `meta` | `e` のメタデータは `m` |
 | 5 | `runner` | `e` の実行 hart は `None` |
 | 6 | `ctx` | `h` の文脈は `Host` |
-| 7 | `pmp` | 154〜157 行。`sh = SH_NONE` なら、`h` の権限だけを `P_NONE` にする。それ以外（`_` の行）なら、すべての hart の権限を `HostPerm sh` にする |
+| 7 | `pmp` | 152〜155 行。`sh = SH_NONE` なら、`h` の権限だけを `P_NONE` にする。それ以外（`_` の行）なら、すべての hart の権限を `HostPerm sh` にする |
 | 9 | `lastStop` | `e` の直近の停止の種類は `k` |
-| 10 | `sentMeta` | 160 行。`sh = SH_RW` なら `m`。それ以外なら変わらない |
+| 10 | `sentMeta` | 158 行。`sh = SH_RW` なら `m`。それ以外なら変わらない |
 | 11 | `snap` | `e` の停止時の内容として、いまの内容 `mem s e` を記録する |
 
 設計要件 R6 に当たる。
@@ -563,7 +563,7 @@ Definition do_stop (s : St) (h : Hart) (e : EID) (sh : Share)
 
 #### `do_destroy_begin`、`do_destroy_zero`、`do_destroy_free`（破棄）
 
-**`ADM.v` 163〜165 行**
+**`ADM.v` 161〜163 行**
 
 ```coq
 Definition do_destroy_begin (s : St) (e : EID) : St :=
@@ -573,7 +573,7 @@ Definition do_destroy_begin (s : St) (e : EID) : St :=
 
 `do_destroy_begin s e` は、破棄を始めた後の状態である。変わるのは `state` だけで、`e` は `DESTROYING` になる。
 
-**`ADM.v` 167〜170 行**
+**`ADM.v` 165〜168 行**
 
 ```coq
 Definition do_destroy_zero (s : St) (e : EID) : St :=
@@ -584,7 +584,7 @@ Definition do_destroy_zero (s : St) (e : EID) : St :=
 
 `do_destroy_zero s e` は、ADM をゼロ化した後の状態である。`phase` で `e` が `ZEROED` になり、`mem` で `e` の内容が `Zero` になる。
 
-**`ADM.v` 172〜176 行**
+**`ADM.v` 170〜174 行**
 
 ```coq
 Definition do_destroy_free (s : St) (e : EID) : St :=
@@ -610,7 +610,7 @@ Definition do_destroy_free (s : St) (e : EID) : St :=
 
 #### `do_enc_write`、`do_adv_write`（書き込み）
 
-**`ADM.v` 178〜182 行**
+**`ADM.v` 176〜180 行**
 
 ```coq
 (** A write by the enclave, and one by the adversary.  The post-states are
@@ -620,7 +620,7 @@ Definition do_enc_write (s : St) (e : EID) (d : Data) : St :=
        (updE (mem s) e d) (lastStop s) (sentMeta s) (snap s).
 ```
 
-**`ADM.v` 184〜186 行**
+**`ADM.v` 182〜184 行**
 
 ```coq
 Definition do_adv_write (s : St) (e : EID) (d : Data) : St :=
@@ -653,7 +653,7 @@ Definition do_adv_write (s : St) (e : EID) (d : Data) : St :=
 
 ### 1.8 敵対者
 
-**`ADM.v` 188〜190 行**
+**`ADM.v` 186〜188 行**
 
 ```coq
 (** Hart [h] is adversarial with respect to [e]: host, or another enclave. *)
@@ -665,7 +665,7 @@ Definition Adversarial (s : St) (h : Hart) (e : EID) : Prop :=
 
 ### 1.9 遷移関係
 
-**`ADM.v` 192〜195 行**
+**`ADM.v` 190〜193 行**
 
 ```coq
 (** ** Transition relation
@@ -674,7 +674,7 @@ Definition Adversarial (s : St) (h : Hart) (e : EID) : Prop :=
     next transition, so [step] covers every interleaving. *)
 ```
 
-**`ADM.v` 197 行**
+**`ADM.v` 195 行**
 
 ```coq
 Inductive step (s : St) : St -> Prop :=
@@ -696,7 +696,7 @@ Inductive step (s : St) : St -> Prop :=
 
 #### `S_Create`（作成）
 
-**`ADM.v` 198〜200 行**
+**`ADM.v` 196〜198 行**
 
 ```coq
 | S_Create h e d m0 :
@@ -716,7 +716,7 @@ Inductive step (s : St) : St -> Prop :=
 
 #### `S_RunBegin`、`S_ResumeBegin`（実行・再開の要求）
 
-**`ADM.v` 201〜203 行**
+**`ADM.v` 199〜201 行**
 
 ```coq
 | S_RunBegin h e :
@@ -733,7 +733,7 @@ Inductive step (s : St) : St -> Prop :=
 
 作成直後はどの hart にも権限がない（L2）ので、回収を飛ばして検証の段階に進む。
 
-**`ADM.v` 204〜206 行**
+**`ADM.v` 202〜204 行**
 
 ```coq
 | S_ResumeBegin h e :
@@ -752,7 +752,7 @@ Inductive step (s : St) : St -> Prop :=
 
 #### `S_RevokeStep`、`S_RevokeDone`（回収）
 
-**`ADM.v` 207〜209 行**
+**`ADM.v` 205〜207 行**
 
 ```coq
 | S_RevokeStep h e :
@@ -769,7 +769,7 @@ Inductive step (s : St) : St -> Prop :=
 
 `h` は任意の hart で、文脈についての前提はない。
 
-**`ADM.v` 210〜212 行**
+**`ADM.v` 208〜210 行**
 
 ```coq
 | S_RevokeDone e :
@@ -788,7 +788,7 @@ Inductive step (s : St) : St -> Prop :=
 
 #### `S_ValidatePass`、`S_ValidateFail`（検証）
 
-**`ADM.v` 213〜216 行**
+**`ADM.v` 211〜214 行**
 
 ```coq
 | S_ValidatePass e h :
@@ -808,7 +808,7 @@ Inductive step (s : St) : St -> Prop :=
 
 hart の文脈を `Enc e` にする規則は、この1つだけである（1.17節の `enter_from_validation` で示す）。
 
-**`ADM.v` 217〜220 行**
+**`ADM.v` 215〜218 行**
 
 ```coq
 | S_ValidateFail e h :
@@ -828,7 +828,7 @@ hart の文脈を `Enc e` にする規則は、この1つだけである（1.17�
 
 #### `S_StopShare`、`S_StopInvoluntary`、`S_Exit`（停止）
 
-**`ADM.v` 221〜224 行**
+**`ADM.v` 219〜222 行**
 
 ```coq
 | S_StopShare h e sh m :
@@ -847,7 +847,7 @@ hart の文脈を `Enc e` にする規則は、この1つだけである（1.17�
 
 3つ目の前提は、「RW 共有のときは必ずメタデータを渡し、そうでないときは渡さない」を表す。停止の種類は `kind_of sh` で、共有状態から決まる。
 
-**`ADM.v` 225〜227 行**
+**`ADM.v` 223〜225 行**
 
 ```coq
 | S_StopInvoluntary h e :
@@ -862,7 +862,7 @@ hart の文脈を `Enc e` にする規則は、この1つだけである（1.17�
 | 遷移後 | `do_stop s h e SH_NONE None K_invol`（共有なし、メタデータなし、種類は `K_invol`） |
 | 対応 | R6 |
 
-**`ADM.v` 228〜230 行**
+**`ADM.v` 226〜228 行**
 
 ```coq
 | S_Exit h e :
@@ -881,7 +881,7 @@ hart の文脈を `Enc e` にする規則は、この1つだけである（1.17�
 
 #### `S_DestroyBegin`、`S_DestroyZero`、`S_DestroyFree`（破棄）
 
-**`ADM.v` 231〜234 行**
+**`ADM.v` 229〜232 行**
 
 ```coq
 | S_DestroyBegin h e :
@@ -899,7 +899,7 @@ hart の文脈を `Enc e` にする規則は、この1つだけである（1.17�
 
 実行中（`RUNNING`）のエンクレーブは破棄できない。
 
-**`ADM.v` 235〜237 行**
+**`ADM.v` 233〜235 行**
 
 ```coq
 | S_DestroyZero e :
@@ -916,7 +916,7 @@ hart の文脈を `Enc e` にする規則は、この1つだけである（1.17�
 
 ホストによる破棄（`S_DestroyBegin`）の後にも、検証の失敗（`S_ValidateFail`）の後にも、この規則が続く。
 
-**`ADM.v` 238〜240 行**
+**`ADM.v` 236〜238 行**
 
 ```coq
 | S_DestroyFree e :
@@ -935,7 +935,7 @@ hart の文脈を `Enc e` にする規則は、この1つだけである（1.17�
 
 #### `S_EncWrite`、`S_AdvWrite`（書き込み）
 
-**`ADM.v` 241〜243 行**
+**`ADM.v` 239〜241 行**
 
 ```coq
 | S_EncWrite h e d :
@@ -949,7 +949,7 @@ hart の文脈を `Enc e` にする規則は、この1つだけである（1.17�
 | 前提 | `ctx s h = Enc e`、`pmp s e h = P_RW`（`h` に書き込みの権限がある） |
 | 遷移後 | `do_enc_write s e d`（内容を任意の `d` にする） |
 
-**`ADM.v` 244〜246 行**
+**`ADM.v` 242〜244 行**
 
 ```coq
 | S_AdvWrite h e d :
@@ -967,7 +967,7 @@ hart の文脈を `Enc e` にする規則は、この1つだけである（1.17�
 
 ### 1.10 到達可能性
 
-**`ADM.v` 248〜251 行**
+**`ADM.v` 246〜249 行**
 
 ```coq
 (** The states reachable from [init]. *)
@@ -987,157 +987,168 @@ Inductive reachable : St -> Prop :=
 
 ### 1.11 不変条件
 
-**`ADM.v` 253〜257 行**
+**`ADM.v` 251〜255 行**
 
 ```coq
 (** ** Inductive invariant
 
     Every clause is in prenex form so that the proof automation can
-    instantiate it at every enclave and hart in sight.  The theorems L1-L10
+    instantiate it at every enclave and hart in sight.  The reachable-state properties
     are derived from these clauses further below. *)
 ```
 
 コメントは、不変条件のどの条件も「冠頭形」（`forall` がすべて先頭にある形）で書くと述べる。自動化のタクティク `inst`（1.12節）が、文脈にあるすべてのエンクレーブと hart を `forall` に当てはめるので、その形にしておく。定理 L1〜L10 は、後で（1.16節）これらの条件から導く。
 
-**`ADM.v` 259〜261 行**
+**`ADM.v` 257〜259 行**
 
 ```coq
 (** The stops that grant no write access. *)
-Definition KeepKind (k : StopKind) : Prop :=
+Definition stop_without_write_grant (k : StopKind) : Prop :=
   k = K_share_none \/ k = K_share_ro \/ k = K_invol \/ k = K_exit.
 ```
 
-`KeepKind k` は、停止の種類 `k` が「書き込みを許さない」ものであることを表す。共有なしの停止、読み出しのみの共有、割り込み、exit の4つである。残りの `K_none`（作成直後）と `K_share_rw`（RW 共有）は、ホストが内容を書けた可能性がある場合である。
+`stop_without_write_grant k` は、停止の種類 `k` が「書き込みを許さない」ものであることを表す。共有なしの停止、読み出しのみの共有、割り込み、exit の4つである。残りの `K_none`（作成直後）と `K_share_rw`（RW 共有）は、ホストが内容を書けた可能性がある場合である。
 
-**`ADM.v` 263〜270 行**
+**`ADM.v` 261〜270 行**
 
 ```coq
 Record Inv (s : St) : Prop := {
-  (* L1: the hart that runs or enters an enclave *)
-  i_l1a : forall e h, ctx s h = Enc e \/ ctx s h = Sm e -> runner s e = Some h;
-  i_l1b : forall e h, runner s e = Some h ->
+  (* The hart that runs or enters an enclave *)
+  inv_context_identifies_runner : forall e h,
+    ctx s h = Enc e \/ ctx s h = Sm e -> runner s e = Some h;
+  inv_runner_phase_and_context : forall e h,
+    runner s e = Some h ->
             state s e = RUNNING /\
             ((phase s e = IDLE /\ ctx s h = Enc e) \/
              ((phase s e = REVOKING \/ phase s e = VALIDATING) /\
               ctx s h = Sm e));
 ```
 
-`Inv s` は、状態 `s` が不変条件を満たすことを表す。`Record … : Prop` は、13 個の条件（フィールド）をすべて満たすという命題を定める。フィールド名は、`Inv s` の証明から条件を取り出す関数になる。たとえば `HI : Inv s` なら、`i_l2 s HI` は条件 L2 の証明（`forall e h, state s e = FRESH -> pmp s e h = P_NONE`）である。
+`Inv s` は、状態 `s` が不変条件を満たすことを表す。`Record … : Prop` は、13 個の条件（フィールド）をすべて満たすという命題を定める。フィールド名は、`Inv s` の証明から条件を取り出す関数になる。たとえば `HI : Inv s` なら、`inv_no_pmp_access_when_fresh s HI` は条件 L2 の証明（`forall e h, state s e = FRESH -> pmp s e h = P_NONE`）である。
 
 | 条件 | 内容 |
 |---|---|
-| `i_l1a` | hart `h` の文脈が `Enc e` か `Sm e` なら、`e` の実行 hart は `h` である |
-| `i_l1b` | `e` の実行 hart が `h` なら、`e` は `RUNNING` であり、次のどちらかである。(1) 処理なし（`IDLE`）で、`h` の文脈は `Enc e`。(2) 回収中か検証中で、`h` の文脈は `Sm e` |
+| `inv_context_identifies_runner` | hart `h` の文脈が `Enc e` か `Sm e` なら、`e` の実行 hart は `h` である |
+| `inv_runner_phase_and_context` | `e` の実行 hart が `h` なら、`e` は `RUNNING` であり、次のどちらかである。(1) 処理なし（`IDLE`）で、`h` の文脈は `Enc e`。(2) 回収中か検証中で、`h` の文脈は `Sm e` |
 
-2つで L1 をなす。`i_l1a` は hart の文脈から実行 hart を、`i_l1b` は実行 hart から状態と段階を決める。ここから、たとえば次が従う。
+2つで L1 をなす。`inv_context_identifies_runner` は hart の文脈から実行 hart を、`inv_runner_phase_and_context` は実行 hart から状態と段階を決める。ここから、たとえば次が従う。
 
 - 1つのエンクレーブを実行している hart は高々1つである（実行 hart は1つしか記録できない）。
 - `h` がエンクレーブ `e` の中にいる（`Enc e`）なら、`e` の段階は `IDLE` である。回収中や検証中に、エンクレーブは動いていない。
 
-**`ADM.v` 271〜281 行**
+**`ADM.v` 271〜286 行**
 
 ```coq
-  (* L2-L6: permissions *)
-  i_l2 : forall e h, state s e = FRESH -> pmp s e h = P_NONE;
-  i_l3 : forall e h, phase s e = VALIDATING -> pmp s e h = P_NONE;
-  i_l4 : forall e h h2, ctx s h = Enc e ->
+  (* Permissions *)
+  inv_no_pmp_access_when_fresh : forall e h,
+    state s e = FRESH -> pmp s e h = P_NONE;
+  inv_no_pmp_access_during_validation : forall e h,
+    phase s e = VALIDATING -> pmp s e h = P_NONE;
+  inv_exclusive_pmp_access_while_executing : forall e h h2,
+    ctx s h = Enc e ->
            pmp s e h = P_RW /\ (h2 <> h -> pmp s e h2 = P_NONE);
-  i_l5 : forall e h, ctx s h <> Enc e -> state s e <> INVALID ->
+  inv_nonowner_access_requires_share : forall e h,
+    ctx s h <> Enc e -> state s e <> INVALID ->
            (pmp s e h <> P_NONE -> share s e <> SH_NONE) /\
            (pmp s e h = P_RW -> share s e = SH_RW);
-  i_l6 : forall e h, state s e = STOPPED ->
+  inv_no_access_after_interrupt_or_exit : forall e h,
+    state s e = STOPPED ->
            lastStop s e = K_invol \/ lastStop s e = K_exit ->
            share s e = SH_NONE /\ pmp s e h = P_NONE;
 ```
 
 | 条件 | 内容 |
 |---|---|
-| `i_l2` | 作成直後（`FRESH`）は、どの hart にも権限がない |
-| `i_l3` | 検証中（`VALIDATING`）は、どの hart にも権限がない |
-| `i_l4` | `h` が `e` を実行中なら、`h` の権限は `P_RW` で、`h` と異なる `h2` には権限がない |
-| `i_l5` | `e` を実行していない hart `h` について、`e` が存在するなら、(1) 権限があれば共有状態は `SH_NONE` でない。(2) 権限が `P_RW` なら共有状態は `SH_RW` である |
-| `i_l6` | 停止中で、直近の停止が割り込みか exit なら、共有状態は `SH_NONE` で、どの hart にも権限がない |
+| `inv_no_pmp_access_when_fresh` | 作成直後（`FRESH`）は、どの hart にも権限がない |
+| `inv_no_pmp_access_during_validation` | 検証中（`VALIDATING`）は、どの hart にも権限がない |
+| `inv_exclusive_pmp_access_while_executing` | `h` が `e` を実行中なら、`h` の権限は `P_RW` で、`h` と異なる `h2` には権限がない |
+| `inv_nonowner_access_requires_share` | `e` を実行していない hart `h` について、`e` が存在するなら、(1) 権限があれば共有状態は `SH_NONE` でない。(2) 権限が `P_RW` なら共有状態は `SH_RW` である |
+| `inv_no_access_after_interrupt_or_exit` | 停止中で、直近の停止が割り込みか exit なら、共有状態は `SH_NONE` で、どの hart にも権限がない |
 
-`i_l5` は、`PermLeq (pmp s e h) (HostPerm (share s e))` を等式と不等式で書いたものである。権限と共有状態の 3 × 3 = 9 通りのうち、(1) が「権限 `P_R` 以上、共有 `SH_NONE`」の2通りを、(2) が「権限 `P_RW`、共有 `SH_RONLY`」の1通りを除く。除かれる3通りは、`PermLeq` が `False` になる3通りと同じである。この形にしておくと、自動化が `congruence`（等式の推論）だけで扱える。
+`inv_nonowner_access_requires_share` は、`PermLeq (pmp s e h) (HostPerm (share s e))` を等式と不等式で書いたものである。権限と共有状態の 3 × 3 = 9 通りのうち、(1) が「権限 `P_R` 以上、共有 `SH_NONE`」の2通りを、(2) が「権限 `P_RW`、共有 `SH_RONLY`」の1通りを除く。除かれる3通りは、`PermLeq` が `False` になる3通りと同じである。この形にしておくと、自動化が `congruence`（等式の推論）だけで扱える。
 
-`i_l4` は、`h2` の `forall` を先頭に出してある（冠頭形）。定理 L4 では、`MODEL.pdf` と同じ `forall h2` が内側にある形に戻す。
+`inv_exclusive_pmp_access_while_executing` は、`h2` の `forall` を先頭に出してある（冠頭形）。定理 L4 では、`MODEL.pdf` と同じ `forall h2` が内側にある形に戻す。
 
-**`ADM.v` 282〜283 行**
+**`ADM.v` 287〜288 行**
 
 ```coq
-  (* L7: the contents after zeroing *)
-  i_l7 : forall e, phase s e = ZEROED -> share s e <> SH_RW -> mem s e = Zero;
+  (* The contents after zeroing *)
+  inv_zeroed_contents_without_write_share : forall e,
 ```
 
 | 条件 | 内容 |
 |---|---|
-| `i_l7` | ゼロ化済み（`ZEROED`）で、共有状態が `SH_RW` でなければ、内容は `Zero` である |
+| `inv_zeroed_contents_without_write_share` | ゼロ化済み（`ZEROED`）で、共有状態が `SH_RW` でなければ、内容は `Zero` である |
 
 `SH_RW` を除くのは、RW 共有のまま破棄されると、ゼロ化から解放までの間にホストが書けるからである。そのとき残るのは、ホスト自身が書いた内容である。
 
-**`ADM.v` 284〜292 行**
+**`ADM.v` 289〜300 行**
 
 ```coq
-  (* L8: the sharing state follows the most recent stop *)
-  i_l8a : forall e, state s e = FRESH -> lastStop s e = K_none;
-  i_l8b : forall e,
+    phase s e = ZEROED -> share s e <> SH_RW -> mem s e = Zero;
+  (* The sharing state follows the most recent stop *)
+  inv_fresh_has_no_previous_stop : forall e,
+    state s e = FRESH -> lastStop s e = K_none;
+  inv_write_share_pending_entry : forall e,
             state s e = FRESH \/ state s e = STOPPED \/
             (state s e = RUNNING /\ phase s e <> IDLE) ->
             lastStop s e = K_none \/ lastStop s e = K_share_rw ->
             share s e = SH_RW;
-  i_l8c : forall e, state s e = STOPPED \/ state s e = RUNNING ->
-            KeepKind (lastStop s e) -> share s e <> SH_RW;
+  inv_nonwritable_stop_excludes_write_share : forall e,
+    state s e = STOPPED \/ state s e = RUNNING ->
+            stop_without_write_grant (lastStop s e) -> share s e <> SH_RW;
 ```
 
 | 条件 | 内容 |
 |---|---|
-| `i_l8a` | 作成直後（`FRESH`）なら、停止の記録は `K_none` である |
-| `i_l8b` | `e` が作成直後、停止中、または実行・再開の処理中（`RUNNING` で `IDLE` でない）で、直近の停止が `K_none` か `K_share_rw` なら、共有状態は `SH_RW` である |
-| `i_l8c` | `e` が停止中か `RUNNING` で、直近の停止が書き込みを許さないもの（`KeepKind`）なら、共有状態は `SH_RW` でない |
+| `inv_fresh_has_no_previous_stop` | 作成直後（`FRESH`）なら、停止の記録は `K_none` である |
+| `inv_write_share_pending_entry` | `e` が作成直後、停止中、または実行・再開の処理中（`RUNNING` で `IDLE` でない）で、直近の停止が `K_none` か `K_share_rw` なら、共有状態は `SH_RW` である |
+| `inv_nonwritable_stop_excludes_write_share` | `e` が停止中か `RUNNING` で、直近の停止が書き込みを許さないもの（`stop_without_write_grant`）なら、共有状態は `SH_RW` でない |
 
-3つで L8 をなす。`i_l8b` が中心で、「ホストが書けた可能性があるなら、エンクレーブに入るまで共有状態は `SH_RW` のままである」ことを述べる。共有状態が `SH_RW` なら、`S_ValidatePass` は検証を通った内容でしか進入させない。したがって検証は省かれない。`i_l8a` と `i_l8c` は、他の条件が遷移で保たれることを示すために要る（1.14節）。
+3つで L8 をなす。`inv_write_share_pending_entry` が中心で、「ホストが書けた可能性があるなら、エンクレーブに入るまで共有状態は `SH_RW` のままである」ことを述べる。共有状態が `SH_RW` なら、`S_ValidatePass` は検証を通った内容でしか進入させない。したがって検証は省かれない。`inv_fresh_has_no_previous_stop` と `inv_nonwritable_stop_excludes_write_share` は、他の条件が遷移で保たれることを示すために要る（1.14節）。
 
-**`ADM.v` 293〜295 行**
+**`ADM.v` 301〜304 行**
 
 ```coq
-  (* L9: the metadata *)
-  i_l9 : forall e, share s e = SH_RW -> state s e <> INVALID ->
+  (* The metadata *)
+  inv_write_share_metadata_matches_source : forall e,
+    share s e = SH_RW -> state s e <> INVALID ->
            meta s e = sentMeta s e;
 ```
 
 | 条件 | 内容 |
 |---|---|
-| `i_l9` | 共有状態が `SH_RW` で、`e` が存在するなら、SM の持つメタデータは、正当な出所から渡されたもの（`sentMeta`）と等しい |
+| `inv_write_share_metadata_matches_source` | 共有状態が `SH_RW` で、`e` が存在するなら、SM の持つメタデータは、正当な出所から渡されたもの（`sentMeta`）と等しい |
 
 検証に使うメタデータが、古いものや、出所の違うものにすり替わっていないことを述べる。
 
-**`ADM.v` 296〜300 行**
+**`ADM.v` 305〜309 行**
 
 ```coq
-  (* L10: the contents while no write access is granted *)
-  i_l10 : forall e,
+  (* The contents while no write access is granted *)
+  inv_contents_match_stop_snapshot : forall e,
             state s e = STOPPED \/ (state s e = RUNNING /\ phase s e <> IDLE) ->
-            KeepKind (lastStop s e) -> mem s e = snap s e
+            stop_without_write_grant (lastStop s e) -> mem s e = snap s e
 }.
 ```
 
 | 条件 | 内容 |
 |---|---|
-| `i_l10` | `e` が停止中、または再開の処理中で、直近の停止が書き込みを許さないものなら、内容は停止時の内容（`snap`）と等しい |
+| `inv_contents_match_stop_snapshot` | `e` が停止中、または再開の処理中で、直近の停止が書き込みを許さないものなら、内容は停止時の内容（`snap`）と等しい |
 
-300 行の `}.` で `Inv` の定義が終わる。条件は全部で 13 個である（L1 が2つ、L8 が3つ、ほかは1つずつ）。
+309 行の `}.` で `Inv` の定義が終わる。条件は全部で 13 個である（L1 が2つ、L8 が3つ、ほかは1つずつ）。
 
 L1〜L10 を1つずつ別々に証明せず、1つの `Inv` にまとめるのは、ある条件が遷移で保たれることを示すのに、遷移前の状態についての他の条件が要るからである（1.14節）。
 
 ### 1.12 証明の自動化
 
-**`ADM.v` 302 行**
+**`ADM.v` 311 行**
 
 ```coq
 (** ** Proof automation *)
 ```
 
-ここから 388 行までは、証明の手順（タクティク）の定義である。定理ではないので、ここに誤りがあっても、間違った定理が証明されることはない。タクティクが作った証明は、`Qed` のときに Rocq の核が検査する。タクティクが不十分なら、証明が通らないだけである。
+ここから 397 行までは、証明の手順（タクティク）の定義である。定理ではないので、ここに誤りがあっても、間違った定理が証明されることはない。タクティクが作った証明は、`Qed` のときに Rocq の核が検査する。タクティクが不十分なら、証明が通らないだけである。
 
 8つのタクティクを定める。最後の `crush` が、他の7つを順に呼ぶ。
 
@@ -1154,7 +1165,7 @@ L1〜L10 を1つずつ別々に証明せず、1つの `Inv` にまとめるの�
 
 #### `pose_new`
 
-**`ADM.v` 304〜310 行**
+**`ADM.v` 313〜319 行**
 
 ```coq
 (* Pose [p] unless a hypothesis of the same type is there already. *)
@@ -1170,16 +1181,16 @@ Ltac pose_new p :=
 
 | 行 | 内容 |
 |---|---|
-| 306 | `p` が証明している命題を `T` とする |
-| 307 | ゴールの形を調べる（`lazymatch` は、最初に合った行だけを試す） |
-| 308 | 型が `T` の仮定がすでにあれば、失敗する |
-| 309 | なければ、`pose proof p` で `p` を仮定に加える |
+| 315 | `p` が証明している命題を `T` とする |
+| 316 | ゴールの形を調べる（`lazymatch` は、最初に合った行だけを試す） |
+| 317 | 型が `T` の仮定がすでにあれば、失敗する |
+| 318 | なければ、`pose proof p` で `p` を仮定に加える |
 
 同じ仮定を何度も加えないためのものである。これがないと、次の `inst` の繰り返しが止まらない。
 
 #### `inst`
 
-**`ADM.v` 312〜324 行**
+**`ADM.v` 321〜333 行**
 
 ```coq
 (* Instantiate every universally quantified hypothesis (of sort Prop) at
@@ -1201,9 +1212,9 @@ Ltac inst :=
 
 | 行 | 内容 |
 |---|---|
-| 316 | `forall e : EID, _` の形の仮定 `H` と、型が `EID` の変数 `e0` を探す |
-| 317〜319 | `H` の命題が `Prop`（命題）であるときだけ、`pose_new (H e0)` を行う |
-| 320〜323 | hart についての同じ処理 |
+| 325 | `forall e : EID, _` の形の仮定 `H` と、型が `EID` の変数 `e0` を探す |
+| 326〜328 | `H` の命題が `Prop`（命題）であるときだけ、`pose_new (H e0)` を行う |
+| 329〜332 | hart についての同じ処理 |
 
 `Prop` であることを確かめるのは、`eid_eq_dec`（これも `forall x y : EID, …` の形をしている）のような、命題でないものを当てはめないためである。
 
@@ -1211,7 +1222,7 @@ Ltac inst :=
 
 #### `leaf`
 
-**`ADM.v` 326〜333 行**
+**`ADM.v` 335〜342 行**
 
 ```coq
 (* Prove a premise built from equations, disequations, /\ and \/ . *)
@@ -1221,24 +1232,24 @@ Ltac leaf :=
         | split; leaf
         | left; leaf
         | right; leaf
-        | match goal with |- KeepKind _ => unfold KeepKind; leaf end ].
+        | match goal with |- stop_without_write_grant _ => unfold stop_without_write_grant; leaf end ].
 ```
 
 `leaf` は、小さな命題を証明する。`solve [ a | b | … ]` は、`a`、`b`、… を順に試し、ゴールを完全に解決できたものを採用する。どれも解決できなければ失敗し、ゴールは元のままである。
 
 | 行 | 試すこと |
 |---|---|
-| 328 | `assumption`：ゴールと同じ仮定がある。`congruence`：等式と不等式の推論で示せる |
-| 329 | `intro; congruence`：ゴールが `A -> B`（`x <> y` を含む）なら、`A` を仮定に移してから `congruence` |
-| 330 | `split; leaf`：ゴールが `A /\ B` なら、両方を `leaf` で示す |
-| 331、332 | `left; leaf`、`right; leaf`：ゴールが `A \/ B` なら、左か右を `leaf` で示す |
-| 333 | ゴールが `KeepKind _` なら、定義を展開してから `leaf` |
+| 337 | `assumption`：ゴールと同じ仮定がある。`congruence`：等式と不等式の推論で示せる |
+| 338 | `intro; congruence`：ゴールが `A -> B`（`x <> y` を含む）なら、`A` を仮定に移してから `congruence` |
+| 339 | `split; leaf`：ゴールが `A /\ B` なら、両方を `leaf` で示す |
+| 340、341 | `left; leaf`、`right; leaf`：ゴールが `A \/ B` なら、左か右を `leaf` で示す |
+| 342 | ゴールが `stop_without_write_grant _` なら、定義を展開してから `leaf` |
 
 `leaf` は、次の `fwd` が「この前提は成り立っているか」を確かめるのに使う。
 
 #### `fwd`
 
-**`ADM.v` 335〜345 行**
+**`ADM.v` 344〜354 行**
 
 ```coq
 (* Forward chaining over the instantiated hypotheses. *)
@@ -1258,19 +1269,19 @@ Ltac fwd :=
 
 | 行 | 仮定の形 | すること |
 |---|---|---|
-| 338 | `False` | 矛盾なので、ゴールを閉じる |
-| 339 | `A /\ B` | `A` と `B` の2つの仮定に分ける |
-| 340 | `exists x, P` | `x` と `P` を取り出す |
-| 341 | `A \/ B` | 「`A` の場合」と「`B` の場合」の2つのゴールに分ける |
-| 342〜344 | `A -> B` | `A` を `leaf` で示せたら、仮定を `B` に置き換える |
+| 347 | `False` | 矛盾なので、ゴールを閉じる |
+| 348 | `A /\ B` | `A` と `B` の2つの仮定に分ける |
+| 349 | `exists x, P` | `x` と `P` を取り出す |
+| 350 | `A \/ B` | 「`A` の場合」と「`B` の場合」の2つのゴールに分ける |
+| 351〜353 | `A -> B` | `A` を `leaf` で示せたら、仮定を `B` に置き換える |
 
-342〜344 行は、`A` を `HA` という名前で示し（`assert … by leaf`）、`H` に渡し（`specialize`）、`HA` を消す。`A` が示せなければ、その仮定はそのまま残る。
+351〜353 行は、`A` を `HA` という名前で示し（`assert … by leaf`）、`H` に渡し（`specialize`）、`HA` を消す。`A` が示せなければ、その仮定はそのまま残る。
 
-`x <> y` は `x = y -> False` なので、`x = y` が示せると仮定が `False` になり、338 行の規則でゴールが閉じる。場合分けで生じた「起こりえない場合」は、こうして消える。
+`x <> y` は `x = y -> False` なので、`x = y` が示せると仮定が `False` になり、347 行の規則でゴールが閉じる。場合分けで生じた「起こりえない場合」は、こうして消える。
 
 #### `cases`
 
-**`ADM.v` 347〜355 行**
+**`ADM.v` 356〜364 行**
 
 ```coq
 (* Case analysis on the equality tests of [updE] and [updH]. *)
@@ -1288,16 +1299,16 @@ Ltac cases :=
 
 | 行 | 探す場所 | 判定 |
 |---|---|---|
-| 350 | ゴール | エンクレーブ |
-| 351 | ゴール | hart |
-| 352 | 仮定 | エンクレーブ |
-| 353、354 | 仮定 | hart |
+| 359 | ゴール | エンクレーブ |
+| 360 | ゴール | hart |
+| 361 | 仮定 | エンクレーブ |
+| 362、363 | 仮定 | hart |
 
 `eid_eq_dec`、`hart_eq_dec` は、`updE`、`updH` を展開すると現れる。場合分けの後、`if … then v else f x` は `v` か `f x` になる。
 
 #### `unfold_all`
 
-**`ADM.v` 357〜364 行**
+**`ADM.v` 366〜373 行**
 
 ```coq
 (* Unfold the post-states and the derived notions. *)
@@ -1305,7 +1316,7 @@ Ltac unfold_all :=
   unfold do_create, do_begin, do_revoke_step, do_revoke_done,
     do_validate_pass, do_validate_fail, do_stop, do_destroy_begin,
     do_destroy_zero, do_destroy_free, do_enc_write, do_adv_write,
-    Adversarial, KeepKind, kind_of, HostPerm, iff, not in *;
+    Adversarial, stop_without_write_grant, kind_of, HostPerm, iff, not in *;
   cbn [state share meta phase runner ctx pmp mem lastStop sentMeta snap]
     in *.
 ```
@@ -1314,14 +1325,14 @@ Ltac unfold_all :=
 
 | 行 | 内容 |
 |---|---|
-| 359〜362 | `do_*` の 12 個の関数、`Adversarial`、`KeepKind`、`kind_of`、`HostPerm`、`iff`（`<->`）、`not`（`~`）を定義に置き換える |
-| 363、364 | `cbn [フィールド名 …]` は、フィールドの取り出しだけを計算する。`state (mkSt a b …)` が `a` になる |
+| 368〜371 | `do_*` の 12 個の関数、`Adversarial`、`stop_without_write_grant`、`kind_of`、`HostPerm`、`iff`（`<->`）、`not`（`~`）を定義に置き換える |
+| 372、373 | `cbn [フィールド名 …]` は、フィールドの取り出しだけを計算する。`state (mkSt a b …)` が `a` になる |
 
 `iff` を展開すると `A <-> B` が `(A -> B) /\ (B -> A)` になり、`not` を展開すると `~ A` が `A -> False` になる。どちらも `fwd` が扱える形である。
 
 #### `fin`
 
-**`ADM.v` 366〜370 行**
+**`ADM.v` 375〜379 行**
 
 ```coq
 (* Close the goal. *)
@@ -1345,7 +1356,7 @@ Ltac fin :=
 
 #### `crush`
 
-**`ADM.v` 372〜388 行**
+**`ADM.v` 381〜397 行**
 
 ```coq
 (* Preservation of one clause by one transition.  [facts] poses the clauses
@@ -1367,19 +1378,19 @@ Ltac crush facts :=
   facts; inst; fwd; fin.
 ```
 
-`crush facts` は、「`Inv` のある条件が、ある遷移で保たれる」というゴールを解く。引数 `facts` は、遷移前の状態についての不変条件を仮定に加えるタクティクである（1.14節で `ltac:(L1a; L1b)` のように渡す）。
+`crush facts` は、「`Inv` のある条件が、ある遷移で保たれる」というゴールを解く。引数 `facts` は、遷移前の状態についての不変条件を仮定に加えるタクティクである（1.14節で `ltac:(use_invariant inv_context_identifies_runner; use_invariant inv_runner_phase_and_context)` のように渡す）。
 
 | 行 | 内容 |
 |---|---|
-| 378 | `step _ _` の形の仮定があれば消す。遷移の規則で場合分けした後は、前提が別の仮定として取り出されているので、もう要らない。残すと、遷移後の状態が中に書いてあるので、後の場合分けが増える |
-| 379 | 定義を展開し、ゴールの `forall` と `->` を仮定に移す（`intros`） |
-| 380〜386 | 共有状態による場合分け。型が `Share` の変数 `sh` があれば、3つの値に分ける（381 行）。ゴールか仮定に `match share s e with …` があれば、`share s e` の値で分ける（382〜385 行。`eqn:?` は、どの値の場合かを等式として残す） |
-| 387 | もう一度展開し、`updE`、`updH` も展開して、`cases` で場合分けする |
-| 388 | `facts` で不変条件を加え、`inst` で当てはめ、`fwd` で前に進め、`fin` で閉じる |
+| 387 | `step _ _` の形の仮定があれば消す。遷移の規則で場合分けした後は、前提が別の仮定として取り出されているので、もう要らない。残すと、遷移後の状態が中に書いてあるので、後の場合分けが増える |
+| 388 | 定義を展開し、ゴールの `forall` と `->` を仮定に移す（`intros`） |
+| 389〜395 | 共有状態による場合分け。型が `Share` の変数 `sh` があれば、3つの値に分ける（390 行）。ゴールか仮定に `match share s e with …` があれば、`share s e` の値で分ける（391〜394 行。`eqn:?` は、どの値の場合かを等式として残す） |
+| 396 | もう一度展開し、`updE`、`updH` も展開して、`cases` で場合分けする |
+| 397 | `facts` で不変条件を加え、`inst` で当てはめ、`fwd` で前に進め、`fin` で閉じる |
 
-タクティクを `;` でつなぐと、前のタクティクが作ったすべてのゴールに、後のタクティクを行う。したがって、387 行の場合分けで生じたすべてのゴールについて、388 行が行われる。
+タクティクを `;` でつなぐと、前のタクティクが作ったすべてのゴールに、後のタクティクを行う。したがって、396 行の場合分けで生じたすべてのゴールについて、397 行が行われる。
 
-##### 例：`i_l3` が `S_RevokeDone` で保たれること
+##### 例：`inv_no_pmp_access_during_validation` が `S_RevokeDone` で保たれること
 
 `crush` の動きを、1つの場合で追う。示すのは「遷移後も、検証中ならどの hart にも権限がない」である。最初のゴールは次のとおり。
 
@@ -1396,7 +1407,7 @@ Ltac crush facts :=
 
 横線の上が仮定、下が結論である。`H` と `H0` は `S_RevokeDone` の前提である。仮定の名前（`H`、`H0`、…）は Rocq が自動で付ける。
 
-378、379 行（`Hst` を消す、展開、`intros`）の後：
+387、388 行（`Hst` を消す、展開、`intros`）の後：
 
 ```text
   H : phase s e = REVOKING
@@ -1408,7 +1419,7 @@ Ltac crush facts :=
 
 `do_revoke_done` が展開され、`pmp` は変わらないので結論は `pmp s e0 h` になった。`phase` は `e` だけ `VALIDATING` に変わっている。
 
-387 行で `updE` を展開すると、`H1` は次の形になる。
+396 行で `updE` を展開すると、`H1` は次の形になる。
 
 ```text
   H1 : (if eid_eq_dec e0 e then VALIDATING else phase s e0) = VALIDATING
@@ -1430,7 +1441,7 @@ Ltac crush facts :=
   pmp s e0 h = P_NONE
 ```
 
-388 行で、`facts`（この補題では `L1a; L1b; L2; L3`）が遷移前の状態 `s` についての4条件を仮定に加え、`inst` がそれらと `H0` を `e`、`e0`、`h` に当てはめる。
+397 行で、`facts`（この補題では `use_invariant inv_context_identifies_runner; use_invariant inv_runner_phase_and_context; use_invariant inv_no_pmp_access_when_fresh; use_invariant inv_no_pmp_access_during_validation`）が遷移前の状態 `s` についての4条件を仮定に加え、`inst` がそれらと `H0` を `e`、`e0`、`h` に当てはめる。
 
 - ゴール 1 では、`H0` に `h` を当てはめた `pmp s e h = P_NONE` が仮定に加わる。結論と同じなので、`fin` が閉じる。使ったのは遷移の前提（全 hart の権限がなくなった）である。
 - ゴール 2 では、`L3` に `e0`、`h` を当てはめた `phase s e0 = VALIDATING -> pmp s e0 h = P_NONE` が加わる。`fwd` が前提を `H1` から示し、仮定を `pmp s e0 h = P_NONE` に置き換える。`fin` が閉じる。使ったのは遷移前の L3 である（`e` と異なるエンクレーブは、この遷移で変わらない）。
@@ -1439,18 +1450,18 @@ Ltac crush facts :=
 
 ### 1.13 不変条件は初期状態で成り立つ
 
-**`ADM.v` 390 行**
+**`ADM.v` 399 行**
 
 ```coq
 (** ** The invariant holds initially and is preserved *)
 ```
 
-**`ADM.v` 392〜395 行**
+**`ADM.v` 401〜404 行**
 
 ```coq
 Lemma inv_init : Inv init.
 Proof.
-  constructor; unfold init, KeepKind; cbn; intros; fin.
+  constructor; unfold init, stop_without_write_grant; cbn; intros; fin.
 Qed.
 ```
 
@@ -1459,26 +1470,26 @@ Qed.
 | タクティク | 内容 |
 |---|---|
 | `constructor` | `Inv init` を、13 個の条件のゴールに分ける |
-| `unfold init, KeepKind` | `init` と `KeepKind` を定義に置き換える |
+| `unfold init, stop_without_write_grant` | `init` と `stop_without_write_grant` を定義に置き換える |
 | `cbn` | 計算する。`state init e` は `INVALID` に、`ctx init h` は `Host` になる |
 | `intros` | `forall` と `->` を仮定に移す |
 | `fin` | 閉じる |
 
-13 個のゴールは、どれも計算の後は明らかである。たとえば `i_l2` は `INVALID = FRESH -> P_NONE = P_NONE` になり、`i_l1a` は `Host = Enc e \/ Host = Sm e -> None = Some h` になる。前者は結論が自明で、後者は前提が成り立たない。
+13 個のゴールは、どれも計算の後は明らかである。たとえば `inv_no_pmp_access_when_fresh` は `INVALID = FRESH -> P_NONE = P_NONE` になり、`inv_context_identifies_runner` は `Host = Enc e \/ Host = Sm e -> None = Some h` になる。前者は結論が自明で、後者は前提が成り立たない。
 
 ### 1.14 不変条件は遷移で保たれる
 
-**`ADM.v` 397〜401 行**
+**`ADM.v` 406〜410 行**
 
 ```coq
 (** [s'] is one step after a state [s] that satisfies the invariant.
-    [p_l1a], ..., [p_l10] are the clauses of the invariant for [s'].  Each
+    The following lemmas establish each clause for [s'].  Each
     proof analyses the transition and hands [crush] the clauses it needs
     for [s]. *)
 Section Preservation.
 ```
 
-**`ADM.v` 403〜405 行**
+**`ADM.v` 412〜414 行**
 
 ```coq
 Variables s s' : St.
@@ -1495,181 +1506,263 @@ Hypothesis Hst : step s s'.
 
 示したいのは `Inv s'` である。`s` が到達可能であることは仮定しない。使えるのは `Inv s` だけである。
 
-**`ADM.v` 407〜420 行**
+**`ADM.v` 416〜417 行**
 
 ```coq
 (* The clauses of the invariant for [s]. *)
-Ltac L1a := pose proof (i_l1a s HI).
-Ltac L1b := pose proof (i_l1b s HI).
-Ltac L2 := pose proof (i_l2 s HI).
-Ltac L3 := pose proof (i_l3 s HI).
-Ltac L4 := pose proof (i_l4 s HI).
-Ltac L5 := pose proof (i_l5 s HI).
-Ltac L6 := pose proof (i_l6 s HI).
-Ltac L7 := pose proof (i_l7 s HI).
-Ltac L8a := pose proof (i_l8a s HI).
-Ltac L8b := pose proof (i_l8b s HI).
-Ltac L8c := pose proof (i_l8c s HI).
-Ltac L9 := pose proof (i_l9 s HI).
-Ltac L10 := pose proof (i_l10 s HI).
+Local Ltac use_invariant projection := pose proof (projection s HI).
 ```
 
-13 個の短いタクティクを定める。`L2` は、`HI` から条件 L2 を取り出して（`i_l2 s HI`）仮定に加える。他も同じである。これらを `crush` の引数 `facts` として渡す。
+`use_invariant` は指定したフィールドを遷移前の不変条件から取り出す。たとえば `use_invariant inv_no_pmp_access_when_fresh` は作成直後の権限についての条件を仮定に加える。必要な条件を取り出す手順を `crush` の引数 `facts` として渡す。
 
-**`ADM.v` 422〜423 行**
+**`ADM.v` 419〜425 行**
 
 ```coq
-Lemma p_l1a : forall e h, ctx s' h = Enc e \/ ctx s' h = Sm e -> runner s' e = Some h.
-Proof. destruct Hst; crush ltac:(L1a; L1b). Qed.
+Lemma step_preserves_context_identifies_runner : forall e h,
+  ctx s' h = Enc e \/ ctx s' h = Sm e -> runner s' e = Some h.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context).
+Qed.
 ```
 
-補題 `p_l1a` は、`i_l1a` が遷移後の状態 `s'` で成り立つことを述べる。主張は `Inv` の `i_l1a`（265 行）の `s` を `s'` にしたものである。
+補題 `step_preserves_context_identifies_runner` は、`inv_context_identifies_runner` が遷移後の状態 `s'` で成り立つことを述べる。主張は `Inv` の `inv_context_identifies_runner`（264 行）の `s` を `s'` にしたものである。
 
 証明は2つのタクティクからなる。
 
 | タクティク | 内容 |
 |---|---|
 | `destruct Hst` | `Hst : step s s'` を、15 個の規則で場合分けする。ゴールは 15 個になり、それぞれで `s'` はその規則の「遷移後の状態」に置き換わり、規則の前提が仮定に加わる |
-| `crush ltac:(L1a; L1b)` | 15 個のゴールのそれぞれを `crush` で解く。遷移前の状態については、L1a と L1b を使う |
+| `crush ltac:(use_invariant inv_context_identifies_runner; use_invariant inv_runner_phase_and_context)` | 15 個のゴールのそれぞれを `crush` で解く。遷移前の状態については、L1a と L1b を使う |
 
 以下の 12 個の補題も、主張が `Inv` の各条件の `s` を `s'` にしたもので、証明は同じ形である。違うのは、`crush` に渡す条件だけである。
 
-**`ADM.v` 425〜430 行**
+**`ADM.v` 427〜437 行**
 
 ```coq
-Lemma p_l1b : forall e h, runner s' e = Some h ->
+Lemma step_preserves_runner_phase_and_context : forall e h,
+  runner s' e = Some h ->
   state s' e = RUNNING /\
   ((phase s' e = IDLE /\ ctx s' h = Enc e) \/
   ((phase s' e = REVOKING \/ phase s' e = VALIDATING) /\
   ctx s' h = Sm e)).
-Proof. destruct Hst; crush ltac:(L1a; L1b). Qed.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context).
+Qed.
 ```
 
-**`ADM.v` 432〜433 行**
+**`ADM.v` 439〜446 行**
 
 ```coq
-Lemma p_l2 : forall e h, state s' e = FRESH -> pmp s' e h = P_NONE.
-Proof. destruct Hst; crush ltac:(L1a; L1b; L2). Qed.
+Lemma step_preserves_no_pmp_access_when_fresh : forall e h,
+  state s' e = FRESH -> pmp s' e h = P_NONE.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_no_pmp_access_when_fresh).
+Qed.
 ```
 
-**`ADM.v` 435〜436 行**
+**`ADM.v` 448〜456 行**
 
 ```coq
-Lemma p_l3 : forall e h, phase s' e = VALIDATING -> pmp s' e h = P_NONE.
-Proof. destruct Hst; crush ltac:(L1a; L1b; L2; L3). Qed.
+Lemma step_preserves_no_pmp_access_during_validation : forall e h,
+  phase s' e = VALIDATING -> pmp s' e h = P_NONE.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_no_pmp_access_when_fresh;
+    use_invariant inv_no_pmp_access_during_validation).
+Qed.
 ```
 
-**`ADM.v` 438〜440 行**
+**`ADM.v` 458〜467 行**
 
 ```coq
-Lemma p_l4 : forall e h h2, ctx s' h = Enc e ->
+Lemma step_preserves_exclusive_pmp_access_while_executing : forall e h h2,
+  ctx s' h = Enc e ->
   pmp s' e h = P_RW /\ (h2 <> h -> pmp s' e h2 = P_NONE).
-Proof. destruct Hst; crush ltac:(L1a; L1b; L3; L4). Qed.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_no_pmp_access_during_validation;
+    use_invariant inv_exclusive_pmp_access_while_executing).
+Qed.
 ```
 
-**`ADM.v` 442〜445 行**
+**`ADM.v` 469〜480 行**
 
 ```coq
-Lemma p_l5 : forall e h, ctx s' h <> Enc e -> state s' e <> INVALID ->
+Lemma step_preserves_nonowner_access_requires_share : forall e h,
+  ctx s' h <> Enc e -> state s' e <> INVALID ->
   (pmp s' e h <> P_NONE -> share s' e <> SH_NONE) /\
   (pmp s' e h = P_RW -> share s' e = SH_RW).
-Proof. destruct Hst; crush ltac:(L1a; L1b; L3; L4; L5). Qed.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_no_pmp_access_during_validation;
+    use_invariant inv_exclusive_pmp_access_while_executing;
+    use_invariant inv_nonowner_access_requires_share).
+Qed.
 ```
 
-**`ADM.v` 447〜450 行**
+**`ADM.v` 482〜492 行**
 
 ```coq
-Lemma p_l6 : forall e h, state s' e = STOPPED ->
+Lemma step_preserves_no_access_after_interrupt_or_exit : forall e h,
+  state s' e = STOPPED ->
   lastStop s' e = K_invol \/ lastStop s' e = K_exit ->
   share s' e = SH_NONE /\ pmp s' e h = P_NONE.
-Proof. destruct Hst; crush ltac:(L1a; L1b; L4; L6). Qed.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_exclusive_pmp_access_while_executing;
+    use_invariant inv_no_access_after_interrupt_or_exit).
+Qed.
 ```
 
-**`ADM.v` 452〜453 行**
+**`ADM.v` 494〜502 行**
 
 ```coq
-Lemma p_l7 : forall e, phase s' e = ZEROED -> share s' e <> SH_RW -> mem s' e = Zero.
-Proof. destruct Hst; crush ltac:(L1a; L1b; L5; L7). Qed.
+Lemma step_preserves_zeroed_contents_without_write_share : forall e,
+  phase s' e = ZEROED -> share s' e <> SH_RW -> mem s' e = Zero.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_nonowner_access_requires_share;
+    use_invariant inv_zeroed_contents_without_write_share).
+Qed.
 ```
 
-**`ADM.v` 455〜456 行**
+**`ADM.v` 504〜511 行**
 
 ```coq
-Lemma p_l8a : forall e, state s' e = FRESH -> lastStop s' e = K_none.
-Proof. destruct Hst; crush ltac:(L1a; L1b; L8a). Qed.
+Lemma step_preserves_fresh_has_no_previous_stop : forall e,
+  state s' e = FRESH -> lastStop s' e = K_none.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_fresh_has_no_previous_stop).
+Qed.
 ```
 
-**`ADM.v` 458〜463 行**
+**`ADM.v` 513〜524 行**
 
 ```coq
-Lemma p_l8b : forall e,
+Lemma step_preserves_write_share_pending_entry : forall e,
   state s' e = FRESH \/ state s' e = STOPPED \/
   (state s' e = RUNNING /\ phase s' e <> IDLE) ->
   lastStop s' e = K_none \/ lastStop s' e = K_share_rw ->
   share s' e = SH_RW.
-Proof. destruct Hst; crush ltac:(L1a; L1b; L8a; L8b). Qed.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_fresh_has_no_previous_stop;
+    use_invariant inv_write_share_pending_entry).
+Qed.
 ```
 
-**`ADM.v` 465〜467 行**
+**`ADM.v` 526〜533 行**
 
 ```coq
-Lemma p_l8c : forall e, state s' e = STOPPED \/ state s' e = RUNNING ->
-  KeepKind (lastStop s' e) -> share s' e <> SH_RW.
-Proof. destruct Hst; crush ltac:(L8a; L8c). Qed.
+Lemma step_preserves_nonwritable_stop_excludes_write_share : forall e,
+  state s' e = STOPPED \/ state s' e = RUNNING ->
+  stop_without_write_grant (lastStop s' e) -> share s' e <> SH_RW.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_fresh_has_no_previous_stop;
+    use_invariant inv_nonwritable_stop_excludes_write_share).
+Qed.
 ```
 
-**`ADM.v` 469〜471 行**
+**`ADM.v` 535〜542 行**
 
 ```coq
-Lemma p_l9 : forall e, share s' e = SH_RW -> state s' e <> INVALID ->
+Lemma step_preserves_write_share_metadata_matches_source : forall e,
+  share s' e = SH_RW -> state s' e <> INVALID ->
   meta s' e = sentMeta s' e.
-Proof. destruct Hst; crush ltac:(L1b; L9). Qed.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_write_share_metadata_matches_source).
+Qed.
 ```
 
-**`ADM.v` 473〜476 行**
+**`ADM.v` 544〜555 行**
 
 ```coq
-Lemma p_l10 : forall e,
+Lemma step_preserves_contents_match_stop_snapshot : forall e,
   state s' e = STOPPED \/ (state s' e = RUNNING /\ phase s' e <> IDLE) ->
-  KeepKind (lastStop s' e) -> mem s' e = snap s' e.
-Proof. destruct Hst; crush ltac:(L1a; L1b; L5; L8a; L8c; L10). Qed.
+  stop_without_write_grant (lastStop s' e) -> mem s' e = snap s' e.
+Proof.
+  destruct Hst; crush ltac:(
+    use_invariant inv_context_identifies_runner;
+    use_invariant inv_runner_phase_and_context;
+    use_invariant inv_nonowner_access_requires_share;
+    use_invariant inv_fresh_has_no_previous_stop;
+    use_invariant inv_nonwritable_stop_excludes_write_share;
+    use_invariant inv_contents_match_stop_snapshot).
+Qed.
 ```
 
 13 個の補題と、`crush` に渡す条件をまとめる。「理由の例」は、渡した条件が要る場合の1つである。
 
 | 補題 | 行 | 保たれる条件 | 渡す条件（遷移前） | 理由の例 |
 |---|---|---|---|---|
-| `p_l1a` | 422 | `i_l1a` | L1a、L1b | 実行・再開の要求で `h` が実行 hart になるとき、他の hart が `e` の文脈にいないこと。いれば L1a、L1b から `e` は `RUNNING` で、前提（`FRESH` か `STOPPED`）に反する |
-| `p_l1b` | 425 | `i_l1b` | L1a、L1b | 作成や破棄の開始で `state` が変わるとき、`e` に実行 hart がいないこと |
-| `p_l2` | 432 | `i_l2` | L1a、L1b、L2 | 進入で権限 `P_RW` を与えるとき、`e` が `FRESH` でないこと（実行 hart がいるので `RUNNING`） |
-| `p_l3` | 435 | `i_l3` | L1a、L1b、L2、L3 | 実行の要求は回収を飛ばして検証に進むので、`FRESH` で権限がないこと（L2）が要る。停止で権限を与えるとき、`e` は検証中でないこと（L1a、L1b） |
-| `p_l4` | 438 | `i_l4` | L1a、L1b、L3、L4 | 進入のとき、実行 hart 以外に権限がないこと（検証中なので L3） |
-| `p_l5` | 442 | `i_l5` | L1a、L1b、L3、L4、L5 | 進入で共有状態が `SH_NONE` になるとき、他の hart に権限がないこと（L3）。共有なしの停止のとき、実行 hart 以外に権限がないこと（L4） |
-| `p_l6` | 447 | `i_l6` | L1a、L1b、L4、L6 | 割り込みと exit による停止のとき、実行 hart 以外に権限がないこと（L4） |
-| `p_l7` | 452 | `i_l7` | L1a、L1b、L5、L7 | ゼロ化の後に敵対者が書けるのは、権限が `P_RW` のときで、そのとき共有状態は `SH_RW` である（L5）。エンクレーブ自身は、ゼロ化の後は動いていない（L1a、L1b） |
-| `p_l8a` | 455 | `i_l8a` | L1a、L1b、L8a | — |
-| `p_l8b` | 458 | `i_l8b` | L1a、L1b、L8a、L8b | 進入で共有状態が `SH_NONE` になるとき、`e` は `RUNNING` で段階は `IDLE` になるので、条件の前提から外れる（L1b） |
-| `p_l8c` | 465 | `i_l8c` | L8a、L8c | 実行の要求で `FRESH` から `RUNNING` になるとき、停止の記録は `K_none` で、`KeepKind` でないこと（L8a） |
-| `p_l9` | 469 | `i_l9` | L1b、L9 | — |
-| `p_l10` | 473 | `i_l10` | L1a、L1b、L5、L8a、L8c、L10 | 敵対者が書けるなら共有状態は `SH_RW` である（L5）。直近の停止が書き込みを許さないものなら `SH_RW` でない（L8c）。したがって、その間は敵対者が書けない。エンクレーブ自身が書けるのは段階が `IDLE` のときだけである（L1a、L1b） |
+| `step_preserves_context_identifies_runner` | 419 | `inv_context_identifies_runner` | L1a、L1b | 実行・再開の要求で `h` が実行 hart になるとき、他の hart が `e` の文脈にいないこと。いれば L1a、L1b から `e` は `RUNNING` で、前提（`FRESH` か `STOPPED`）に反する |
+| `step_preserves_runner_phase_and_context` | 428 | `inv_runner_phase_and_context` | L1a、L1b | 作成や破棄の開始で `state` が変わるとき、`e` に実行 hart がいないこと |
+| `step_preserves_no_pmp_access_when_fresh` | 439 | `inv_no_pmp_access_when_fresh` | L1a、L1b、L2 | 進入で権限 `P_RW` を与えるとき、`e` が `FRESH` でないこと（実行 hart がいるので `RUNNING`） |
+| `step_preserves_no_pmp_access_during_validation` | 448 | `inv_no_pmp_access_during_validation` | L1a、L1b、L2、L3 | 実行の要求は回収を飛ばして検証に進むので、`FRESH` で権限がないこと（L2）が要る。停止で権限を与えるとき、`e` は検証中でないこと（L1a、L1b） |
+| `step_preserves_exclusive_pmp_access_while_executing` | 459 | `inv_exclusive_pmp_access_while_executing` | L1a、L1b、L3、L4 | 進入のとき、実行 hart 以外に権限がないこと（検証中なので L3） |
+| `step_preserves_nonowner_access_requires_share` | 470 | `inv_nonowner_access_requires_share` | L1a、L1b、L3、L4、L5 | 進入で共有状態が `SH_NONE` になるとき、他の hart に権限がないこと（L3）。共有なしの停止のとき、実行 hart 以外に権限がないこと（L4） |
+| `step_preserves_no_access_after_interrupt_or_exit` | 483 | `inv_no_access_after_interrupt_or_exit` | L1a、L1b、L4、L6 | 割り込みと exit による停止のとき、実行 hart 以外に権限がないこと（L4） |
+| `step_preserves_zeroed_contents_without_write_share` | 494 | `inv_zeroed_contents_without_write_share` | L1a、L1b、L5、L7 | ゼロ化の後に敵対者が書けるのは、権限が `P_RW` のときで、そのとき共有状態は `SH_RW` である（L5）。エンクレーブ自身は、ゼロ化の後は動いていない（L1a、L1b） |
+| `step_preserves_fresh_has_no_previous_stop` | 504 | `inv_fresh_has_no_previous_stop` | L1a、L1b、L8a | — |
+| `step_preserves_write_share_pending_entry` | 513 | `inv_write_share_pending_entry` | L1a、L1b、L8a、L8b | 進入で共有状態が `SH_NONE` になるとき、`e` は `RUNNING` で段階は `IDLE` になるので、条件の前提から外れる（L1b） |
+| `step_preserves_nonwritable_stop_excludes_write_share` | 527 | `inv_nonwritable_stop_excludes_write_share` | L8a、L8c | 実行の要求で `FRESH` から `RUNNING` になるとき、停止の記録は `K_none` で、`stop_without_write_grant` でないこと（L8a） |
+| `step_preserves_write_share_metadata_matches_source` | 536 | `inv_write_share_metadata_matches_source` | L1b、L9 | — |
+| `step_preserves_contents_match_stop_snapshot` | 544 | `inv_contents_match_stop_snapshot` | L1a、L1b、L5、L8a、L8c、L10 | 敵対者が書けるなら共有状態は `SH_RW` である（L5）。直近の停止が書き込みを許さないものなら `SH_RW` でない（L8c）。したがって、その間は敵対者が書けない。エンクレーブ自身が書けるのは段階が `IDLE` のときだけである（L1a、L1b） |
 
 「渡す条件」は、`crush` が使えるようにした条件で、すべてを実際に使うとは限らない。各条件の保存が実際に必要とする最小の組は、`SUMMARY.pdf` 4.3節の表にある。
 
 13 個の補題 × 15 個の規則で、195 個の組を調べることになる。`make prove` の時間（約3分）のほとんどは、ここで使う。
 
-**`ADM.v` 478〜482 行**
+**`ADM.v` 557〜573 行**
 
 ```coq
 Lemma inv_step : Inv s'.
 Proof.
   constructor.
-  - exact p_l1a. - exact p_l1b. - exact p_l2. - exact p_l3. - exact p_l4. - exact p_l5. - exact p_l6. - exact p_l7. - exact p_l8a. - exact p_l8b. - exact p_l8c. - exact p_l9. - exact p_l10.
+  - exact step_preserves_context_identifies_runner.
+  - exact step_preserves_runner_phase_and_context.
+  - exact step_preserves_no_pmp_access_when_fresh.
+  - exact step_preserves_no_pmp_access_during_validation.
+  - exact step_preserves_exclusive_pmp_access_while_executing.
+  - exact step_preserves_nonowner_access_requires_share.
+  - exact step_preserves_no_access_after_interrupt_or_exit.
+  - exact step_preserves_zeroed_contents_without_write_share.
+  - exact step_preserves_fresh_has_no_previous_stop.
+  - exact step_preserves_write_share_pending_entry.
+  - exact step_preserves_nonwritable_stop_excludes_write_share.
+  - exact step_preserves_write_share_metadata_matches_source.
+  - exact step_preserves_contents_match_stop_snapshot.
 Qed.
 ```
 
 補題 `inv_step` は `Inv s'` を述べる。`constructor` で 13 個のゴールに分け、それぞれを上の補題で閉じる（`exact`）。`-` は、ゴールを1つずつ区切る記号である。補題の順序は、`Inv` のフィールドの順序と同じである。
 
-**`ADM.v` 484 行**
+**`ADM.v` 575 行**
 
 ```coq
 End Preservation.
@@ -1679,7 +1772,7 @@ End Preservation.
 
 ### 1.15 到達可能なすべての状態で不変条件が成り立つ
 
-**`ADM.v` 486〜492 行**
+**`ADM.v` 577〜583 行**
 
 ```coq
 (** The invariant holds in every reachable state. *)
@@ -1695,34 +1788,34 @@ Qed.
 
 | 行 | タクティク | 内容 |
 |---|---|---|
-| 489 | `induction 1` | 1つ目の前提 `reachable s` についての帰納法。`reachable` の2つの規則に対応して、ゴールが2つになる |
-| 490 | `exact inv_init` | `R_init` の場合。示すのは `Inv init` で、`inv_init` そのものである |
-| 491 | `eapply inv_step; eassumption` | `R_step` の場合。帰納法の仮定 `Inv s` と `step s s'` が文脈にあり、示すのは `Inv s'` である。`inv_step` を使い、その前提を文脈から探す |
+| 580 | `induction 1` | 1つ目の前提 `reachable s` についての帰納法。`reachable` の2つの規則に対応して、ゴールが2つになる |
+| 581 | `exact inv_init` | `R_init` の場合。示すのは `Inv init` で、`inv_init` そのものである |
+| 582 | `eapply inv_step; eassumption` | `R_step` の場合。帰納法の仮定 `Inv s` と `step s s'` が文脈にあり、示すのは `Inv s'` である。`inv_step` を使い、その前提を文脈から探す |
 
 このファイルで帰納法を使う証明は、これだけである。
 
 ### 1.16 状態の性質
 
-**`ADM.v` 494 行**
+**`ADM.v` 585 行**
 
 ```coq
-(** ** Intermediate properties and E1, for every reachable state *)
+(** ** Permissions and contents in reachable states *)
 ```
 
-**`ADM.v` 496 行**
+**`ADM.v` 587 行**
 
 ```coq
 Section StateProperties.
 ```
 
-**`ADM.v` 498〜499 行**
+**`ADM.v` 589〜590 行**
 
 ```coq
 Variable s : St.
 Hypothesis R : reachable s.
 ```
 
-**`ADM.v` 501 行**
+**`ADM.v` 592 行**
 
 ```coq
 Let Hinv : Inv s := inv_reachable s R.
@@ -1734,105 +1827,104 @@ Let Hinv : Inv s := inv_reachable s R.
 
 #### L1
 
-**`ADM.v` 503〜511 行**
+**`ADM.v` 594〜602 行**
 
 ```coq
-(** L1: a hart that runs or enters an enclave is its runner, and the
+(** A hart that runs or enters an enclave is its runner, and the
     enclave is running. *)
-Theorem L1_RunnerConsistent : forall e h,
+Theorem context_identifies_running_enclave_and_runner : forall e h,
   ctx s h = Enc e \/ ctx s h = Sm e ->
   state s e = RUNNING /\ runner s e = Some h.
 Proof.
-  intros e h H. pose proof (i_l1a s Hinv e h H) as Hr.
-  destruct (i_l1b s Hinv e h Hr). auto.
+  intros e h H. pose proof (inv_context_identifies_runner s Hinv e h H) as Hr.
+  destruct (inv_runner_phase_and_context s Hinv e h Hr). auto.
 Qed.
 ```
 
-「hart `h` の文脈が `Enc e` か `Sm e` なら、`e` は `RUNNING` で、実行 hart は `h` である」。`i_l1a` と `i_l1b` をつないで得る。
+「hart `h` の文脈が `Enc e` か `Sm e` なら、`e` は `RUNNING` で、実行 hart は `h` である」。`inv_context_identifies_runner` と `inv_runner_phase_and_context` をつないで得る。
 
 | 行 | タクティク | 内容 |
 |---|---|---|
-| 509 | `intros e h H` | `e`、`h` と前提 `H` を仮定に移す |
-| 509 | `pose proof (i_l1a s Hinv e h H) as Hr` | `i_l1a` から `Hr : runner s e = Some h` を得る |
-| 510 | `destruct (i_l1b s Hinv e h Hr)` | `i_l1b` に `Hr` を渡し、得られる `/\` を2つの仮定に分ける。1つ目が `state s e = RUNNING` である |
-| 510 | `auto` | 結論の2つの部分は、どちらも仮定にある |
+| 600 | `intros e h H` | `e`、`h` と前提 `H` を仮定に移す |
+| 600 | `pose proof (inv_context_identifies_runner s Hinv e h H) as Hr` | `inv_context_identifies_runner` から `Hr : runner s e = Some h` を得る |
+| 601 | `destruct (inv_runner_phase_and_context s Hinv e h Hr)` | `inv_runner_phase_and_context` に `Hr` を渡し、得られる `/\` を2つの仮定に分ける。1つ目が `state s e = RUNNING` である |
+| 601 | `auto` | 結論の2つの部分は、どちらも仮定にある |
 
 #### L2、L3
 
-**`ADM.v` 513〜516 行**
+**`ADM.v` 604〜607 行**
 
 ```coq
-(** L2: right after creation, no hart has a permission. *)
-Theorem L2_InitialProtection : forall e h,
+(** Right after creation, no hart has a permission. *)
+Theorem no_pmp_access_when_fresh : forall e h,
   state s e = FRESH -> pmp s e h = P_NONE.
-Proof. exact (i_l2 s Hinv). Qed.
+Proof. exact (inv_no_pmp_access_when_fresh s Hinv). Qed.
 ```
 
-**`ADM.v` 518〜521 行**
+**`ADM.v` 609〜612 行**
 
 ```coq
-(** L3: during validation, no hart has a permission. *)
-Theorem L3_NoAccessDuringValidation : forall e h,
+(** During validation, no hart has a permission. *)
+Theorem no_pmp_access_during_validation : forall e h,
   phase s e = VALIDATING -> pmp s e h = P_NONE.
-Proof. exact (i_l3 s Hinv). Qed.
+Proof. exact (inv_no_pmp_access_during_validation s Hinv). Qed.
 ```
 
-主張は `i_l2`、`i_l3` と同じなので、証明は `exact (i_l2 s Hinv)`（その条件そのもの）である。
+主張は `inv_no_pmp_access_when_fresh`、`inv_no_pmp_access_during_validation` と同じなので、証明は `exact (inv_no_pmp_access_when_fresh s Hinv)`（その条件そのもの）である。
 
 #### L4
 
-**`ADM.v` 523〜533 行**
+**`ADM.v` 614〜623 行**
 
 ```coq
-(** L4: while an enclave runs, its hart has read-write permission and no
-    other hart has any.  This is [i_l4] with the quantifier over [h2] moved
-    inside. *)
-Theorem L4_ExclusiveWhileRunning : forall e h,
+(** While an enclave runs, its hart has read-write permission and no
+    other hart has any. *)
+Theorem exclusive_pmp_access_while_executing : forall e h,
   ctx s h = Enc e ->
   pmp s e h = P_RW /\ forall h2, h2 <> h -> pmp s e h2 = P_NONE.
 Proof.
   intros e h H. split.
-  - exact (proj1 (i_l4 s Hinv e h h H)).
-  - intros h2. exact (proj2 (i_l4 s Hinv e h h2 H)).
+  - exact (proj1 (inv_exclusive_pmp_access_while_executing s Hinv e h h H)).
+  - intros h2. exact (proj2 (inv_exclusive_pmp_access_while_executing s Hinv e h h2 H)).
 Qed.
 ```
 
-「`h` が `e` を実行中なら、`h` の権限は `P_RW` で、`h` と異なるすべての `h2` には権限がない」。`i_l4` は `h2` の `forall` が先頭にあるので、内側に移す。
+「`h` が `e` を実行中なら、`h` の権限は `P_RW` で、`h` と異なるすべての `h2` には権限がない」。`inv_exclusive_pmp_access_while_executing` は `h2` の `forall` が先頭にあるので、内側に移す。
 
 | 行 | タクティク | 内容 |
 |---|---|---|
-| 530 | `intros e h H. split.` | 結論の `/\` を2つのゴールに分ける |
-| 531 | `exact (proj1 (i_l4 s Hinv e h h H))` | 前半。`i_l4` の `h2` に `h` 自身を入れ、結論の前半（`proj1`）を取る。`h2` は前半に現れないので、何を入れてもよい |
-| 532 | `intros h2. exact (proj2 (i_l4 s Hinv e h h2 H))` | 後半。`h2` を仮定に移し、`i_l4` の結論の後半（`proj2`）を取る |
+| 620 | `intros e h H. split.` | 結論の `/\` を2つのゴールに分ける |
+| 621 | `exact (proj1 (inv_exclusive_pmp_access_while_executing s Hinv e h h H))` | 前半。`inv_exclusive_pmp_access_while_executing` の `h2` に `h` 自身を入れ、結論の前半（`proj1`）を取る。`h2` は前半に現れないので、何を入れてもよい |
+| 622 | `intros h2. exact (proj2 (inv_exclusive_pmp_access_while_executing s Hinv e h h2 H))` | 後半。`h2` を仮定に移し、`inv_exclusive_pmp_access_while_executing` の結論の後半（`proj2`）を取る |
 
 #### L5
 
-**`ADM.v` 535〜545 行**
+**`ADM.v` 625〜635 行**
 
 ```coq
-(** L5: a hart that does not run the enclave has at most the permission
-    that the sharing state grants.  [i_l5] states the same order by
+(** A hart that does not run the enclave has at most the permission
+    that the sharing state grants.  [inv_nonowner_access_requires_share] states the same order by
     equations; the proof checks the nine pairs of values. *)
-Theorem L5_OnlyExplicitGrant : forall e h,
+Theorem nonowner_permission_bounded_by_share : forall e h,
   ctx s h <> Enc e -> state s e <> INVALID ->
   PermLeq (pmp s e h) (HostPerm (share s e)).
 Proof.
-  intros e h H1 H2. destruct (i_l5 s Hinv e h H1 H2) as [Ha Hb].
+  intros e h H1 H2. destruct (inv_nonowner_access_requires_share s Hinv e h H1 H2) as [Ha Hb].
   destruct (pmp s e h), (share s e); cbn; try exact Logic.I; exfalso;
     first [ apply Ha; congruence | pose proof (Hb eq_refl); congruence ].
 Qed.
 ```
 
-「`e` を実行していない hart `h` について、`e` が存在するなら、`h` の権限は共有状態が許す権限以下である」。`i_l5` の2つの部分から `PermLeq` の形を導く。
+「`e` を実行していない hart `h` について、`e` が存在するなら、`h` の権限は共有状態が許す権限以下である」。`inv_nonowner_access_requires_share` の2つの部分から `PermLeq` の形を導く。
 
 | 行 | タクティク | 内容 |
 |---|---|---|
-| 542 | `destruct (i_l5 …) as [Ha Hb]` | `i_l5` の結論を `Ha`（権限があれば共有状態は `SH_NONE` でない）と `Hb`（権限が `P_RW` なら共有状態は `SH_RW`）に分ける |
-| 543 | `destruct (pmp s e h), (share s e)` | 権限 3 通り × 共有状態 3 通り = 9 個のゴールに分ける |
-| 543 | `cbn` | `PermLeq` と `HostPerm` を計算する。各ゴールは `True` か `False` になる |
-| 543 | `try exact Logic.I` | `True` のゴール（6 個）を閉じる |
-| 543 | `exfalso` | 残り（3 個）のゴールは `False` である。仮定が矛盾することを示す |
-| 544 | `first [ apply Ha; congruence \| pose proof (Hb eq_refl); congruence ]` | `Ha` から矛盾を導く。だめなら `Hb` から導く |
+| 632 | `destruct (inv_nonowner_access_requires_share …) as [Ha Hb]` | `inv_nonowner_access_requires_share` の結論を `Ha`（権限があれば共有状態は `SH_NONE` でない）と `Hb`（権限が `P_RW` なら共有状態は `SH_RW`）に分ける |
+| 633 | `destruct (pmp s e h), (share s e)` | 権限 3 通り × 共有状態 3 通り = 9 個のゴールに分ける |
+| 633 | `cbn` | `PermLeq` と `HostPerm` を計算する。各ゴールは `True` か `False` になる |
+| 633 | `try exact Logic.I` | `True` のゴール（6 個）を閉じる |
+| 633 | `exfalso` | 残り（3 個）のゴールは `False` である。仮定が矛盾することを示す |
+| 634 | `first [ apply Ha; congruence \| pose proof (Hb eq_refl); congruence ]` | `Ha` から矛盾を導く。だめなら `Hb` から導く |
 
 9 個の場合は次のとおり。
 
@@ -1847,92 +1939,92 @@ Qed.
 
 #### L6、L7
 
-**`ADM.v` 547〜552 行**
+**`ADM.v` 637〜642 行**
 
 ```coq
-(** L6: after an involuntary stop or an exit, the ADM is not shared and no
+(** After an involuntary stop or an exit, the ADM is not shared and no
     hart has a permission. *)
-Theorem L6_NoGrantWithoutShare : forall e h,
+Theorem no_access_after_interrupt_or_exit : forall e h,
   state s e = STOPPED -> lastStop s e = K_invol \/ lastStop s e = K_exit ->
   share s e = SH_NONE /\ pmp s e h = P_NONE.
-Proof. exact (i_l6 s Hinv). Qed.
+Proof. exact (inv_no_access_after_interrupt_or_exit s Hinv). Qed.
 ```
 
-**`ADM.v` 554〜558 行**
+**`ADM.v` 644〜648 行**
 
 ```coq
-(** L7: after zeroing, the contents are zero unless the ADM is shared
+(** After zeroing, the contents are zero unless the ADM is shared
     writable. *)
-Theorem L7_ZeroedBeforeRelease : forall e,
+Theorem zeroed_contents_without_write_share : forall e,
   phase s e = ZEROED -> share s e <> SH_RW -> mem s e = Zero.
-Proof. exact (i_l7 s Hinv). Qed.
+Proof. exact (inv_zeroed_contents_without_write_share s Hinv). Qed.
 ```
 
-主張は `i_l6`、`i_l7` と同じである。
+主張は `inv_no_access_after_interrupt_or_exit`、`inv_zeroed_contents_without_write_share` と同じである。
 
 #### L8
 
-**`ADM.v` 560〜570 行**
+**`ADM.v` 650〜660 行**
 
 ```coq
-(** L8: after creation and after a writable share, the sharing state stays
-    writable until the enclave is entered.  This is [i_l8b]: a kind of
-    stop outside [KeepKind] is [K_none] or [K_share_rw]. *)
-Theorem L8_PendingValidation : forall e,
+(** After creation and after a writable share, the sharing state stays
+    writable until the enclave is entered.  This is [inv_write_share_pending_entry]: a kind of
+    stop outside [stop_without_write_grant] is [K_none] or [K_share_rw]. *)
+Theorem write_share_pending_entry : forall e,
   state s e = FRESH \/ state s e = STOPPED \/
   (state s e = RUNNING /\ phase s e <> IDLE) ->
-  ~ KeepKind (lastStop s e) -> share s e = SH_RW.
+  ~ stop_without_write_grant (lastStop s e) -> share s e = SH_RW.
 Proof.
-  intros e Hst Hk. apply (i_l8b s Hinv e Hst).
-  unfold KeepKind in Hk. destruct (lastStop s e); auto; exfalso; apply Hk; auto.
+  intros e Hst Hk. apply (inv_write_share_pending_entry s Hinv e Hst).
+  unfold stop_without_write_grant in Hk. destruct (lastStop s e); auto; exfalso; apply Hk; auto.
 Qed.
 ```
 
-「`e` が作成直後、停止中、または実行・再開の処理中で、直近の停止が書き込みを許さないものでなければ、共有状態は `SH_RW` である」。`i_l8b` の前提「`K_none` か `K_share_rw`」を、「`KeepKind` でない」に言い換える。
+「`e` が作成直後、停止中、または実行・再開の処理中で、直近の停止が書き込みを許さないものでなければ、共有状態は `SH_RW` である」。`inv_write_share_pending_entry` の前提「`K_none` か `K_share_rw`」を、「`stop_without_write_grant` でない」に言い換える。
 
 | 行 | タクティク | 内容 |
 |---|---|---|
-| 568 | `intros e Hst Hk` | `Hst` は状態についての前提、`Hk` は `~ KeepKind (lastStop s e)`。ここの `Hst` は遷移とは関係ない、この証明の中だけの名前である |
-| 568 | `apply (i_l8b s Hinv e Hst)` | `i_l8b` を使う。残るゴールは `lastStop s e = K_none \/ lastStop s e = K_share_rw` |
-| 569 | `unfold KeepKind in Hk` | `Hk` を「4つのどれでもない」の形に展開する |
-| 569 | `destruct (lastStop s e)` | 停止の種類の 6 通りに分ける |
-| 569 | `auto` | `K_none` と `K_share_rw` の場合は、ゴールがそのまま成り立つ |
-| 569 | `exfalso; apply Hk; auto` | 残りの 4 通りは `KeepKind` に当たるので、`Hk` に反する |
+| 658 | `intros e Hst Hk` | `Hst` は状態についての前提、`Hk` は `~ stop_without_write_grant (lastStop s e)`。ここの `Hst` は遷移とは関係ない、この証明の中だけの名前である |
+| 658 | `apply (inv_write_share_pending_entry s Hinv e Hst)` | `inv_write_share_pending_entry` を使う。残るゴールは `lastStop s e = K_none \/ lastStop s e = K_share_rw` |
+| 659 | `unfold stop_without_write_grant in Hk` | `Hk` を「4つのどれでもない」の形に展開する |
+| 659 | `destruct (lastStop s e)` | 停止の種類の 6 通りに分ける |
+| 659 | `auto` | `K_none` と `K_share_rw` の場合は、ゴールがそのまま成り立つ |
+| 659 | `exfalso; apply Hk; auto` | 残りの 4 通りは `stop_without_write_grant` に当たるので、`Hk` に反する |
 
 #### L9、L10
 
-**`ADM.v` 572〜576 行**
+**`ADM.v` 662〜666 行**
 
 ```coq
-(** L9: during a writable share, the metadata the SM holds is the one from
+(** During a writable share, the metadata the SM holds is the one from
     a legitimate source. *)
-Theorem L9_FreshMetadata : forall e,
+Theorem write_share_metadata_matches_source : forall e,
   share s e = SH_RW -> state s e <> INVALID -> meta s e = sentMeta s e.
-Proof. exact (i_l9 s Hinv). Qed.
+Proof. exact (inv_write_share_metadata_matches_source s Hinv). Qed.
 ```
 
-**`ADM.v` 578〜583 行**
+**`ADM.v` 668〜673 行**
 
 ```coq
-(** L10: unless write access was granted, the contents while stopped and
+(** Unless write access was granted, the contents while stopped and
     while being resumed are those at the stop. *)
-Theorem L10_ContentsPreserved : forall e,
+Theorem contents_match_stop_snapshot : forall e,
   state s e = STOPPED \/ (state s e = RUNNING /\ phase s e <> IDLE) ->
-  KeepKind (lastStop s e) -> mem s e = snap s e.
-Proof. exact (i_l10 s Hinv). Qed.
+  stop_without_write_grant (lastStop s e) -> mem s e = snap s e.
+Proof. exact (inv_contents_match_stop_snapshot s Hinv). Qed.
 ```
 
-主張は `i_l9`、`i_l10` と同じである。
+主張は `inv_write_share_metadata_matches_source`、`inv_contents_match_stop_snapshot` と同じである。
 
 #### E1（機密性）
 
-**`ADM.v` 585〜602 行**
+**`ADM.v` 675〜693 行**
 
 ```coq
-(** E1 (confidentiality): a hart other than the owner has a permission
-    only within what the enclave shared.  The four parts are L5, the
-    second half of L4, L6 and L7. *)
-Theorem E1_Confidentiality : forall e h,
+(** Confidentiality: a hart other than the owner has a permission
+    only within what the enclave shared.  The remaining clauses cover exclusive access,
+    involuntary stops and exits, and zeroing. *)
+Theorem adm_confidentiality : forall e h,
   (ctx s h <> Enc e -> state s e <> INVALID ->
    PermLeq (pmp s e h) (HostPerm (share s e))) /\
   (ctx s h = Enc e -> forall h2, h2 <> h -> pmp s e h2 = P_NONE) /\
@@ -1940,38 +2032,30 @@ Theorem E1_Confidentiality : forall e h,
    share s e = SH_NONE /\ pmp s e h = P_NONE) /\
   (phase s e = ZEROED -> share s e <> SH_RW -> mem s e = Zero).
 Proof.
-  intros e h. repeat split.
-  - exact (L5_OnlyExplicitGrant e h).
-  - intro H. exact (proj2 (L4_ExclusiveWhileRunning e h H)).
-  - exact (proj1 (L6_NoGrantWithoutShare e h H H0)).
-  - exact (proj2 (L6_NoGrantWithoutShare e h H H0)).
-  - exact (L7_ZeroedBeforeRelease e).
+  intros e h. split.
+  - exact (nonowner_permission_bounded_by_share e h).
+  - split.
+    + intro Hexecuting. exact (proj2 (exclusive_pmp_access_while_executing e h Hexecuting)).
+    + split.
+      * exact (no_access_after_interrupt_or_exit e h).
+      * exact (zeroed_contents_without_write_share e).
 Qed.
 ```
 
-定理 `E1_Confidentiality` は、到達可能などの状態でも、すべてのエンクレーブ `e` と hart `h` について、次の4つが成り立つことを述べる。
+定理 `adm_confidentiality` は、到達可能などの状態でも、すべてのエンクレーブ `e` と hart `h` について、次の4つが成り立つことを述べる。
 
 | 行 | 内容 | 元になる定理 |
 |---|---|---|
-| 589、590 | `e` を実行していない hart の権限は、共有状態が許す権限以下である | L5 |
-| 591 | `h` が `e` を実行中なら、`h` と異なる hart には権限がない | L4 の後半 |
-| 592、593 | 停止中で、直近の停止が割り込みか exit なら、共有状態は `SH_NONE` で、`h` に権限がない | L6 |
-| 594 | ゼロ化済みで、共有状態が `SH_RW` でなければ、内容は `Zero` である | L7 |
+| 679、680 | `e` を実行していない hart の権限は、共有状態が許す権限以下である | L5 |
+| 681 | `h` が `e` を実行中なら、`h` と異なる hart には権限がない | L4 の後半 |
+| 682、683 | 停止中で、直近の停止が割り込みか exit なら、共有状態は `SH_NONE` で、`h` に権限がない | L6 |
+| 684 | ゼロ化済みで、共有状態が `SH_RW` でなければ、内容は `Zero` である | L7 |
 
-証明は、4つを分けて、それぞれを元の定理で閉じる。
-
-| 行 | タクティク | 内容 |
-|---|---|---|
-| 596 | `intros e h. repeat split.` | `/\` をできるだけ分ける。ゴールは 5 個になる。3つ目の主張は結論が `/\` なので、前提が仮定 `H`、`H0` に移されたうえで2つに分かれる |
-| 597 | `exact (L5_OnlyExplicitGrant e h)` | 1つ目 |
-| 598 | `intro H. exact (proj2 (L4_ExclusiveWhileRunning e h H))` | 2つ目。L4 の後半を取る |
-| 599 | `exact (proj1 (L6_NoGrantWithoutShare e h H H0))` | 3つ目の前半（`share s e = SH_NONE`） |
-| 600 | `exact (proj2 (L6_NoGrantWithoutShare e h H H0))` | 3つ目の後半（`pmp s e h = P_NONE`） |
-| 601 | `exact (L7_ZeroedBeforeRelease e)` | 4つ目 |
+各 `split` で四つの主張を順に取り出す。第2項には実行中の排他性の後半を使い、第3項には停止後の共有状態と PMP 権限をまとめて与える補題を適用する。
 
 E1 は権限（`pmp`）と共有状態（`share`）について述べる。内容についての補助変数は使わない。
 
-**`ADM.v` 604 行**
+**`ADM.v` 695 行**
 
 ```coq
 End StateProperties.
@@ -1979,22 +2063,22 @@ End StateProperties.
 
 ### 1.17 遷移の性質
 
-**`ADM.v` 606〜609 行**
+**`ADM.v` 697〜700 行**
 
 ```coq
-(** ** E1 and E2 at the entry into the enclave
+(** ** Permissions and contents at enclave entry
 
     A step from [s] to [s'] enters enclave [e] on hart [h] when
     [ctx s h <> Enc e] and [ctx s' h = Enc e]. *)
 ```
 
-**`ADM.v` 611 行**
+**`ADM.v` 702 行**
 
 ```coq
 Section StepProperties.
 ```
 
-**`ADM.v` 613〜615 行**
+**`ADM.v` 704〜706 行**
 
 ```coq
 Variables s s' : St.
@@ -2002,7 +2086,7 @@ Hypothesis R : reachable s.
 Hypothesis Hst : step s s'.
 ```
 
-**`ADM.v` 617 行**
+**`ADM.v` 708 行**
 
 ```coq
 Let Hinv : Inv s := inv_reachable s R.
@@ -2019,7 +2103,7 @@ ctx s' h = Enc e        遷移後、h は e の中にいる
 
 #### `enter_from_validation`
 
-**`ADM.v` 619〜635 行**
+**`ADM.v` 710〜728 行**
 
 ```coq
 (** The enclave is entered only out of the validation phase, by a
@@ -2030,12 +2114,14 @@ Lemma enter_from_validation : forall e h,
   phase s e = VALIDATING /\ state s e = RUNNING /\ mem s' e = mem s e /\
   (share s e <> SH_RW \/ WFo (mem s e) (meta s e)).
 Proof.
-  intros e h Hn He. pose proof (i_l1a s Hinv) as A. pose proof (i_l1b s Hinv) as B.
+  intros e h Hn He.
+  pose proof (inv_context_identifies_runner s Hinv) as Hcontext_runner.
+  pose proof (inv_runner_phase_and_context s Hinv) as Hrunner_context.
   destruct Hst; unfold_all; unfold updE, updH in *; cbn in *; cases;
     try congruence; try contradiction.
   all: match goal with He : Enc _ = Enc _ |- _ => injection He as ?; subst end.
   all: match goal with
-       | Hr : runner s ?e = Some ?h |- _ => destruct (B e h Hr) as [? _]
+       | Hr : runner s ?e = Some ?h |- _ => destruct (Hrunner_context e h Hr) as [? _]
        end.
   all: repeat split; auto.
 Qed.
@@ -2045,145 +2131,148 @@ Qed.
 
 | 行 | 結論 | 意味 |
 |---|---|---|
-| 624 | `phase s e = VALIDATING` | 検証の段階である |
-| 624 | `state s e = RUNNING` | `e` は `RUNNING` である |
-| 624 | `mem s' e = mem s e` | 遷移は内容を変えない |
-| 625 | `share s e <> SH_RW \/ WFo (mem s e) (meta s e)` | 共有状態が `SH_RW` でないか、内容が SM の持つメタデータに対する検証を通る |
+| 715 | `phase s e = VALIDATING` | 検証の段階である |
+| 715 | `state s e = RUNNING` | `e` は `RUNNING` である |
+| 715 | `mem s' e = mem s e` | 遷移は内容を変えない |
+| 716 | `share s e <> SH_RW \/ WFo (mem s e) (meta s e)` | 共有状態が `SH_RW` でないか、内容が SM の持つメタデータに対する検証を通る |
 
 つまり、エンクレーブに入る遷移は `S_ValidatePass` だけである。証明は、15 個の規則をすべて調べる。
 
 | 行 | タクティク | 内容 |
 |---|---|---|
-| 627 | `intros e h Hn He` | `Hn`：遷移前は中にいない。`He`：遷移後は中にいる |
-| 627 | `pose proof (i_l1a s Hinv) as A`、`pose proof (i_l1b s Hinv) as B` | L1a、L1b を仮定 `A`、`B` として加える。この後で使うのは `B` である |
-| 628 | `destruct Hst` | 遷移を 15 個の規則で場合分けする |
-| 628 | `unfold_all; unfold updE, updH in *; cbn in *; cases` | 定義を展開し、`x = e`、`x = h` かどうかで場合分けする。ゴールは 26 個になる |
-| 629 | `try congruence; try contradiction` | `He` と `Hn` が矛盾する場合を閉じる。1 個だけ残る |
-| 630 | `injection He as ?; subst` | 残ったゴールでは `He : Enc e0 = Enc e` である。ここから `e0 = e` を取り出し、置き換える |
-| 631〜633 | `destruct (B e h Hr) as [? _]` | `S_ValidatePass` の前提 `Hr : runner s e = Some h` を L1b に渡し、`state s e = RUNNING` を得る |
-| 634 | `repeat split; auto` | 4つの結論を分け、それぞれを仮定から示す |
+| 720 | `intros e h Hn He` | `Hn`：遷移前は中にいない。`He`：遷移後は中にいる |
+| 720 | `pose proof (inv_context_identifies_runner s Hinv) as Hcontext_runner`、`pose proof (inv_runner_phase_and_context s Hinv) as Hrunner_context` | L1a、L1b を仮定 `Hcontext_runner`、`Hrunner_context` として加える。この後で使うのは `Hrunner_context` である |
+| 721 | `destruct Hst` | 遷移を 15 個の規則で場合分けする |
+| 721 | `unfold_all; unfold updE, updH in *; cbn in *; cases` | 定義を展開し、`x = e`、`x = h` かどうかで場合分けする。ゴールは 26 個になる |
+| 722 | `try congruence; try contradiction` | `He` と `Hn` が矛盾する場合を閉じる。1 個だけ残る |
+| 723 | `injection He as ?; subst` | 残ったゴールでは `He : Enc e0 = Enc e` である。ここから `e0 = e` を取り出し、置き換える |
+| 724〜726 | `destruct (Hrunner_context e h Hr) as [? _]` | `S_ValidatePass` の前提 `Hr : runner s e = Some h` を L1b に渡し、`state s e = RUNNING` を得る |
+| 727 | `repeat split; auto` | 4つの結論を分け、それぞれを仮定から示す |
 
-629 行で閉じる 25 個の場合は、次の2種類である。
+722 行で閉じる 25 個の場合は、次の2種類である。
 
 - hart `h` の文脈を変えない場合。`He` は `ctx s h = Enc e` になり、`Hn` に反する。
 - hart `h` の文脈を `Sm _` か `Host` に変える場合（実行・再開の要求、検証の失敗、停止）。`He` は `Sm _ = Enc e` か `Host = Enc e` になり、成り立たない。
 
 残るのは `S_ValidatePass` で、文脈が変わる hart が `h` である場合である。このとき `S_ValidatePass` の3つの前提と L1b から、4つの結論が得られる。`mem` は `do_validate_pass` で変わらないので、3つ目は `mem s e = mem s e` である。
 
-630〜634 行の `all:` は、残っているすべてのゴールにタクティクを行うことを表す。`match goal with` は、仮定の形で探す。`injection` は、`Enc e0 = Enc e` から `e0 = e` を取り出す（1.3節）。
+723〜727 行の `all:` は、残っているすべてのゴールにタクティクを行うことを表す。`match goal with` は、仮定の形で探す。`injection` は、`Enc e0 = Enc e` から `e0 = e` を取り出す（1.3節）。
 
 #### E1（進入時）
 
-**`ADM.v` 637〜645 行**
+**`ADM.v` 730〜739 行**
 
 ```coq
-(** E1 (at entry): no hart holds a permission when the enclave is entered.
-    The step leaves the validation phase, where L3 applies. *)
-Theorem E1_RevokedBeforeEnter : forall e h,
+(** Immediately before entry every hart lacks PMP access to the ADM,
+    because the step leaves the validation phase. *)
+Theorem no_pmp_access_before_entry : forall e h,
   ctx s h <> Enc e -> ctx s' h = Enc e ->
   forall h2, pmp s e h2 = P_NONE.
 Proof.
-  intros e h Hn He h2. destruct (enter_from_validation e h Hn He) as [Hp _].
-  exact (i_l3 s Hinv e h2 Hp).
+  intros e h Hbefore Hafter hart.
+  destruct (enter_from_validation e h Hbefore Hafter) as [Hvalidating _].
+  exact (inv_no_pmp_access_during_validation s Hinv e hart Hvalidating).
 Qed.
 ```
 
-定理 `E1_RevokedBeforeEnter` は、エンクレーブ `e` に入る遷移について、遷移前はどの hart `h2` にも権限がないことを述べる。
+定理 `no_pmp_access_before_entry` は、エンクレーブ `e` に入る遷移について、遷移前はどの hart `h2` にも権限がないことを述べる。
 
 | 行 | タクティク | 内容 |
 |---|---|---|
-| 643 | `destruct (enter_from_validation e h Hn He) as [Hp _]` | 上の補題から、1つ目の結論 `Hp : phase s e = VALIDATING` だけを取る |
-| 644 | `exact (i_l3 s Hinv e h2 Hp)` | 検証中はどの hart にも権限がない（L3） |
+| 736 | `destruct (enter_from_validation e h Hbefore Hafter) as [Hvalidating _]` | 上の補題から、1つ目の結論 `Hvalidating : phase s e = VALIDATING` だけを取る |
+| 738 | `exact (inv_no_pmp_access_during_validation s Hinv e hart Hvalidating)` | 検証中はどの hart にも権限がない（L3） |
 
 ホストは、権限を持ったままエンクレーブを再開させることができない。
 
 #### E2（完全性）
 
-**`ADM.v` 647〜680 行**
+**`ADM.v` 741〜776 行**
 
 ```coq
-(** E2 (integrity): the contents the enclave finds when it is entered are
+(** Integrity: the contents the enclave finds when it is entered are
     the ones it left, or the ones the SM validated.
 
     The proof is by cases on the kind of the most recent stop.  For a kind
-    in [KeepKind] the contents are those at the stop (L10).  For the other
-    two the sharing state is writable (L8), so the step validated the
-    contents, against the metadata from a legitimate source (L9).
+    in [stop_without_write_grant] the contents are those at the stop.  For the other
+    two the sharing state is writable, so the step validated the
+    contents, against the metadata from a legitimate source.
 
-    The theorem says that the contents were validated, not what validated
-    contents satisfy: [WF] is arbitrary. *)
-Theorem E2_Integrity : forall e h,
+    In the validation case, the contents satisfy [WF] for the supplied
+    metadata. The model leaves [WF] arbitrary. *)
+Theorem entry_contents_preserved_or_validated : forall e h,
   ctx s h <> Enc e -> ctx s' h = Enc e ->
   mem s' e = mem s e /\
-  ((KeepKind (lastStop s e) /\ mem s e = snap s e) \/
+  ((stop_without_write_grant (lastStop s e) /\ mem s e = snap s e) \/
    WFo (mem s e) (sentMeta s e)).
 Proof.
-  intros e h Hn He.
-  destruct (enter_from_validation e h Hn He) as [Hp [Hs [Hm Hw]]].
-  split; [exact Hm|].
-  assert (Hst' : state s e = STOPPED \/ (state s e = RUNNING /\ phase s e <> IDLE)).
-  { right. split; [exact Hs|congruence]. }
-  assert (Hst2 : state s e = FRESH \/ state s e = STOPPED \/
+  intros e h Hbefore Hafter.
+  destruct (enter_from_validation e h Hbefore Hafter) as [Hvalidating [Hrunning [Hcontents Hvalidation]]].
+  split; [exact Hcontents|].
+  assert (Hstopped_or_entering : state s e = STOPPED \/ (state s e = RUNNING /\ phase s e <> IDLE)).
+  { right. split; [exact Hrunning|congruence]. }
+  assert (Hbefore_entry : state s e = FRESH \/ state s e = STOPPED \/
                  (state s e = RUNNING /\ phase s e <> IDLE)).
-  { right. exact Hst'. }
-  destruct (lastStop s e) eqn:K.
+  { right. exact Hstopped_or_entering. }
+  destruct (lastStop s e) eqn:Hlast_stop.
   (* K_none, K_share_rw: validated *)
   1,4: right;
-       assert (Hrw : share s e = SH_RW) by (apply (i_l8b s Hinv e Hst2); rewrite K; auto);
-       destruct Hw as [Hw|Hw]; [contradiction|];
-       rewrite <- (i_l9 s Hinv e Hrw); [exact Hw|congruence].
+       assert (Hwritable : share s e = SH_RW) by
+         (apply (inv_write_share_pending_entry s Hinv e Hbefore_entry); rewrite Hlast_stop; auto);
+       destruct Hvalidation as [Hvalidation|Hvalidation]; [contradiction|];
+       rewrite <- (inv_write_share_metadata_matches_source s Hinv e Hwritable); [exact Hvalidation|congruence].
   (* the other kinds: left as they were *)
-  all: left; assert (Hk : KeepKind (lastStop s e)) by (rewrite K; unfold KeepKind; auto);
-       split; [rewrite <- K; exact Hk|exact (i_l10 s Hinv e Hst' Hk)].
+  all: left; assert (Hno_write_grant : stop_without_write_grant (lastStop s e)) by
+         (rewrite Hlast_stop; unfold stop_without_write_grant; auto);
+       split; [rewrite <- Hlast_stop; exact Hno_write_grant|exact (inv_contents_match_stop_snapshot s Hinv e Hstopped_or_entering Hno_write_grant)].
 Qed.
 ```
 
-定理 `E2_Integrity` は、エンクレーブ `e` に入る遷移について、次を述べる。
+定理 `entry_contents_preserved_or_validated` は、エンクレーブ `e` に入る遷移について、次を述べる。
 
 | 行 | 結論 | 意味 |
 |---|---|---|
-| 659 | `mem s' e = mem s e` | 遷移は内容を変えない |
-| 660 | `KeepKind (lastStop s e) /\ mem s e = snap s e` | (a) 直近の停止が書き込みを許さないもので、内容は停止時のままである |
-| 661 | `WFo (mem s e) (sentMeta s e)` | (b) 内容は、正当な出所から渡されたメタデータに対する検証を通る |
+| 753 | `mem s' e = mem s e` | 遷移は内容を変えない |
+| 754 | `stop_without_write_grant (lastStop s e) /\ mem s e = snap s e` | (a) 直近の停止が書き込みを許さないもので、内容は停止時のままである |
+| 755 | `WFo (mem s e) (sentMeta s e)` | (b) 内容は、正当な出所から渡されたメタデータに対する検証を通る |
 
-659 行と、「(a) または (b)」が `/\` でつながる。(b) のメタデータは、SM が持つ `meta` ではなく、補助変数の `sentMeta` である。
+753 行と、「(a) または (b)」が `/\` でつながる。(b) のメタデータは、SM が持つ `meta` ではなく、補助変数の `sentMeta` である。
 
 証明は、直近の停止の種類（6 通り）で場合を分ける。種類は6つのどれかなので、場合は尽きている。
 
 | 行 | タクティク | 内容 |
 |---|---|---|
-| 663 | `intros e h Hn He` | |
-| 664 | `destruct (enter_from_validation …) as [Hp [Hs [Hm Hw]]]` | 補題の4つの結論を得る。`Hp`：検証の段階。`Hs`：`RUNNING`。`Hm`：内容は変わらない。`Hw`：`SH_RW` でないか、`meta` に対する検証を通る |
-| 665 | `split; [exact Hm\|]` | 結論を2つに分け、1つ目を `Hm` で閉じる |
-| 666、667 | `assert (Hst' : …)` | 「停止中、または `RUNNING` で `IDLE` でない」を示す。`Hs` と `Hp`（`VALIDATING` は `IDLE` でない）から従う。`i_l10` の前提である |
-| 668〜670 | `assert (Hst2 : …)` | 「作成直後、停止中、または `RUNNING` で `IDLE` でない」を示す。`Hst'` から従う。`i_l8b` の前提である |
-| 671 | `destruct (lastStop s e) eqn:K` | 直近の停止の種類で 6 個のゴールに分ける。`K` は、どの種類かを表す等式である |
-| 673〜676 | `1,4: …` | 1 番目（`K_none`）と 4 番目（`K_share_rw`）のゴール。(b) を示す |
-| 678、679 | `all: …` | 残りの 4 個（`K_share_none`、`K_share_ro`、`K_invol`、`K_exit`）。(a) を示す |
+| 757 | `intros e h Hbefore Hafter` | |
+| 758 | `destruct (enter_from_validation …) as [Hvalidating [Hrunning [Hcontents Hvalidation]]]` | 補題の4つの結論を得る。`Hvalidating`：検証の段階。`Hrunning`：`RUNNING`。`Hcontents`：内容は変わらない。`Hvalidation`：`SH_RW` でないか、`meta` に対する検証を通る |
+| 759 | `split; [exact Hcontents\|]` | 結論を2つに分け、1つ目を `Hcontents` で閉じる |
+| 760、761 | `assert (Hstopped_or_entering : …)` | 「停止中、または `RUNNING` で `IDLE` でない」を示す。`Hrunning` と `Hvalidating`（`VALIDATING` は `IDLE` でない）から従う。`inv_contents_match_stop_snapshot` の前提である |
+| 762〜764 | `assert (Hbefore_entry : …)` | 「作成直後、停止中、または `RUNNING` で `IDLE` でない」を示す。`Hstopped_or_entering` から従う。`inv_write_share_pending_entry` の前提である |
+| 765 | `destruct (lastStop s e) eqn:Hlast_stop` | 直近の停止の種類で 6 個のゴールに分ける。`Hlast_stop` は、どの種類かを表す等式である |
+| 767〜771 | `1,4: …` | 1 番目（`K_none`）と 4 番目（`K_share_rw`）のゴール。(b) を示す |
+| 774、775 | `all: …` | 残りの 4 個（`K_share_none`、`K_share_ro`、`K_invol`、`K_exit`）。(a) を示す |
 
-`K_none`（作成後の最初の実行）と `K_share_rw`（RW 共有の後）の場合（673〜676 行）：
+`K_none`（作成後の最初の実行）と `K_share_rw`（RW 共有の後）の場合（767〜771 行）：
 
 | タクティク | 内容 |
 |---|---|
 | `right` | `\/` の右、つまり (b) を示す |
-| `assert (Hrw : share s e = SH_RW) by (apply (i_l8b s Hinv e Hst2); rewrite K; auto)` | L8b から、共有状態は `SH_RW` である |
-| `destruct Hw as [Hw\|Hw]; [contradiction\|]` | `Hw` を2つの場合に分ける。「`SH_RW` でない」は `Hrw` に反するので消える。残るのは `Hw : WFo (mem s e) (meta s e)` |
-| `rewrite <- (i_l9 s Hinv e Hrw)` | L9（`meta s e = sentMeta s e`）で、ゴールの `sentMeta s e` を `meta s e` に書き換える。L9 の前提 `state s e <> INVALID` が、もう1つのゴールになる |
-| `[exact Hw\|congruence]` | 書き換えたゴールは `Hw` そのもの。もう1つのゴールは `Hs`（`RUNNING`）から従う |
+| `assert (Hwritable : share s e = SH_RW) by (apply (inv_write_share_pending_entry s Hinv e Hbefore_entry); rewrite Hlast_stop; auto)` | L8b から、共有状態は `SH_RW` である |
+| `destruct Hvalidation as [Hvalidation\|Hvalidation]; [contradiction\|]` | `Hvalidation` を2つの場合に分ける。「`SH_RW` でない」は `Hwritable` に反するので消える。残るのは `Hvalidation : WFo (mem s e) (meta s e)` |
+| `rewrite <- (inv_write_share_metadata_matches_source s Hinv e Hwritable)` | L9（`meta s e = sentMeta s e`）で、ゴールの `sentMeta s e` を `meta s e` に書き換える。L9 の前提 `state s e <> INVALID` が、もう1つのゴールになる |
+| `[exact Hvalidation\|congruence]` | 書き換えたゴールは `Hvalidation` そのもの。もう1つのゴールは `Hrunning`（`RUNNING`）から従う |
 
 この場合の流れは、「ホストが書けた可能性がある → 共有状態は `SH_RW` のまま（L8b）→ SM は検証を通った内容でしか進入させない（`S_ValidatePass` の前提）→ そのメタデータは正当な出所のもの（L9）」である。
 
-残りの4つの場合（678、679 行）：
+残りの4つの場合（774、775 行）：
 
 | タクティク | 内容 |
 |---|---|
 | `left` | `\/` の左、つまり (a) を示す |
-| `assert (Hk : KeepKind (lastStop s e)) by (rewrite K; unfold KeepKind; auto)` | この種類は `KeepKind` に当たる |
-| `split; [rewrite <- K; exact Hk\|exact (i_l10 s Hinv e Hst' Hk)]` | (a) の前半は `Hk`。後半（内容は停止時のまま）は L10 |
+| `assert (Hno_write_grant : stop_without_write_grant (lastStop s e)) by (rewrite Hlast_stop; unfold stop_without_write_grant; auto)` | この種類は `stop_without_write_grant` に当たる |
+| `split; [rewrite <- Hlast_stop; exact Hno_write_grant\|exact (inv_contents_match_stop_snapshot s Hinv e Hstopped_or_entering Hno_write_grant)]` | (a) の前半は `Hno_write_grant`。後半（内容は停止時のまま）は L10 |
 
 E2 は、検証を通った内容が正しいとは述べない。`WF` は任意の述語で、証明はその中身を使わない。述べているのは、「書き込みを許した後は、SM が必ず検証を行い、検証した内容のままエンクレーブに渡す」という仕組みである。
 
-**`ADM.v` 682 行**
+**`ADM.v` 778 行**
 
 ```coq
 End StepProperties.
@@ -2191,7 +2280,7 @@ End StepProperties.
 
 ### 1.18 セクションの終わり
 
-**`ADM.v` 684 行**
+**`ADM.v` 780 行**
 
 ```coq
 End ADM.
@@ -2229,23 +2318,23 @@ K1 と K2 は、ADM の安全性の証明（E1、E2）では前提である。�
 | 32〜42 | 読み込みとパラメータ | 2.2 |
 | 44〜57 | 略記 | 2.3 |
 | 59〜86 | 領域 | 2.4 |
-| 88〜111 | 遷移関係 `stepR` と到達可能性 `reachableR` | 2.5 |
+| 88〜111 | 遷移関係 `region_step` と到達可能性 `region_reachable` | 2.5 |
 | 113〜127 | `ADM.v` のモデルとの関係 | 2.6 |
-| 129〜160 | `step_cases` | 2.7 |
+| 129〜160 | `step_cases_by_enclave_lifecycle` | 2.7 |
 | 162〜171 | 性質の定義 | 2.8 |
-| 173〜193 | `K1_reachable` | 2.9 |
-| 195〜212 | `lifecycle_reachable` | 2.10 |
+| 173〜193 | `disjointness_invariant` | 2.9 |
+| 195〜212 | `region_lifecycle_invariant` | 2.10 |
 | 214〜231 | PMP のエントリから決まる権限 | 2.11 |
 | 233〜277 | K1 から導く補題 | 2.12 |
 | 279〜317 | 到達可能な状態についての定理 | 2.13 |
-| 1〜319 | セクションの終わり | 2.14 |
+| 319 | セクションの終わり | 2.14 |
 
 ### 2.1 ファイル冒頭のコメント
 
 **`ADMRegions.v` 1〜30 行**
 
 ```coq
-(** * Region placement and the permissions of the PMP entries (K1 and K2)
+(** * Region placement and the permissions of the PMP entries
 
     The model of [ADM] is extended with the placement of each enclave's
     private memory (EPM) and ADM.  The permission a hart gets at an address
@@ -2266,15 +2355,15 @@ K1 と K2 は、ADM の安全性の証明（E1、E2）では前提である。�
 
     For every reachable state:
 
-    - K1: the regions of the enclaves overlap neither each other nor the
-      SM ([K1_RegionsDisjoint_holds]).
-    - K2: no enclave entry matches an address of the SM
-      ([K2_SMNotShadowed]).
+    - The regions of the enclaves overlap neither each other nor the
+      SM ([reachable_regions_disjoint]).
+    - No enclave entry matches an address of the SM
+      ([reachable_sm_excludes_enclave_entries]).
     - An address of an EPM is matched only by the EPM entry of its enclave
-      ([K_EPMIsolated]), and the permission that applies to an address of
-      an ADM is [pmp s e h] ([K_ADMPermFaithful]).
+      ([reachable_epm_entry_permission_unique]), and the permission that applies to an address of
+      an ADM is [pmp s e h] ([reachable_adm_entry_permission_matches_pmp]).
 
-    K1 is proved as an invariant; the others follow from K1. *)
+    Region disjointness is invariant and implies the permission properties. *)
 ```
 
 コメントが述べていることは次のとおり。
@@ -2380,13 +2469,13 @@ Definition Union (R1 R2 : Region) : Region := fun a => R1 a \/ R2 a.
 **`ADMRegions.v` 67〜70 行**
 
 ```coq
-Record Rg := mkRg {
+Record RegionLayout := mkRegionLayout {
   epm : EID -> Region;   (* pages of e's private memory (empty if e does not exist) *)
   adm : EID -> Region    (* pages of e's ADM            (empty if e does not exist) *)
 }.
 ```
 
-`Rg` は領域の配置である。2つのフィールドを持つ。
+`RegionLayout` は領域の配置である。2つのフィールドを持つ。
 
 | フィールド | 意味 |
 |---|---|
@@ -2397,38 +2486,38 @@ Record Rg := mkRg {
 
 ```coq
 (** The protected region of [e]. *)
-Definition Prot (r : Rg) (e : EID) : Region := Union (epm r e) (adm r e).
+Definition protected_region (r : RegionLayout) (e : EID) : Region := Union (epm r e) (adm r e).
 ```
 
-`Prot r e` は、`e` の保護領域の全体（EPM と ADM の和集合）である。
+`protected_region r e` は、`e` の保護領域の全体（EPM と ADM の和集合）である。
 
 **`ADMRegions.v` 75〜78 行**
 
 ```coq
 (** [r] with the regions of [e] replaced by [Re] and [Ra]. *)
-Definition setR (r : Rg) (e : EID) (Re Ra : Region) : Rg :=
-  mkRg (fun x => if eid_eq_dec x e then Re else epm r x)
+Definition set_enclave_regions (r : RegionLayout) (e : EID) (Re Ra : Region) : RegionLayout :=
+  mkRegionLayout (fun x => if eid_eq_dec x e then Re else epm r x)
        (fun x => if eid_eq_dec x e then Ra else adm r x).
 ```
 
-`setR r e Re Ra` は、配置 `r` のうち、エンクレーブ `e` の EPM を `Re` に、ADM を `Ra` に変えた配置である。`ADM.v` の `updE` と同じ書き方である。
+`set_enclave_regions r e Re Ra` は、配置 `r` のうち、エンクレーブ `e` の EPM を `Re` に、ADM を `Ra` に変えた配置である。`ADM.v` の `updE` と同じ書き方である。
 
 **`ADMRegions.v` 80 行**
 
 ```coq
-Definition emptyR : Region := fun _ => False.
+Definition empty_region : Region := fun _ => False.
 ```
 
-`emptyR` は空の領域である（どのアドレスについても `False`）。
+`empty_region` は空の領域である（どのアドレスについても `False`）。
 
 **`ADMRegions.v` 82〜86 行**
 
 ```coq
 (** Guard of a creation: the new regions overlap neither each other, the
     SM, nor any region of another enclave. *)
-Definition NoOverlap (r : Rg) (e : EID) (Re Ra : Region) : Prop :=
+Definition NoOverlap (r : RegionLayout) (e : EID) (Re Ra : Region) : Prop :=
   Disjoint Re Ra /\ Disjoint (Union Re Ra) SMRegion /\
-  forall e2, e2 <> e -> Disjoint (Union Re Ra) (Prot r e2).
+  forall e2, e2 <> e -> Disjoint (Union Re Ra) (protected_region r e2).
 ```
 
 `NoOverlap r e Re Ra` は、エンクレーブ `e` に新しく割り当てる領域 `Re`（EPM）と `Ra`（ADM）が、いまの配置 `r` で何とも重ならないことを表す。3つの条件の `/\` である。
@@ -2437,7 +2526,7 @@ Definition NoOverlap (r : Rg) (e : EID) (Re Ra : Region) : Prop :=
 |---|---|---|
 | 85 | `Disjoint Re Ra` | 新しい EPM と ADM は交わらない |
 | 85 | `Disjoint (Union Re Ra) SMRegion` | 新しい領域は SM の領域と交わらない |
-| 86 | `forall e2, e2 <> e -> Disjoint (Union Re Ra) (Prot r e2)` | 新しい領域は、他のどのエンクレーブの保護領域とも交わらない |
+| 86 | `forall e2, e2 <> e -> Disjoint (Union Re Ra) (protected_region r e2)` | 新しい領域は、他のどのエンクレーブの保護領域とも交わらない |
 
 これは作成の前提として使う（2.5節）。K1 が Keystone に求めることを、作成の操作についての条件として書いたものである。
 
@@ -2449,50 +2538,50 @@ Definition NoOverlap (r : Rg) (e : EID) (Re Ra : Region) : Prop :=
 (** ** Transitions
 
     A creation picks the regions, the release at the end of a destruction
-    returns both, and every other step leaves them unchanged.  [step_cases]
+    returns both, and every other step leaves them unchanged.  [step_cases_by_enclave_lifecycle]
     below shows that the third constructor covers exactly the remaining
     steps of [ADM.step]. *)
 ```
 
-コメントは、領域つきのモデルの遷移を説明する。作成が領域を選び、解放が両方の領域を返し、他の遷移は領域を変えない。3つ目の規則が `ADM.v` の残りのすべての遷移を覆うことは、`step_cases`（2.7節）で示す。
+コメントは、領域つきのモデルの遷移を説明する。作成が領域を選び、解放が両方の領域を返し、他の遷移は領域を変えない。3つ目の規則が `ADM.v` の残りのすべての遷移を覆うことは、`step_cases_by_enclave_lifecycle`（2.7節）で示す。
 
 **`ADMRegions.v` 95〜106 行**
 
 ```coq
-Inductive stepR : St * Rg -> St * Rg -> Prop :=
-| SR_Create s r h e d m0 Re Ra :
+Inductive region_step : St * RegionLayout -> St * RegionLayout -> Prop :=
+| RegionCreate s r h e d m0 Re Ra :
     ctx s h = Host -> state s e = INVALID ->
     NoOverlap r e Re Ra -> ~ Empty Re -> ~ Empty Ra ->
-    stepR (s, r) (do_create s e d m0, setR r e Re Ra)
-| SR_DestroyFree s r e :
+    region_step (s, r) (do_create s e d m0, set_enclave_regions r e Re Ra)
+| RegionRelease s r e :
     state s e = DESTROYING -> phase s e = ZEROED ->
-    stepR (s, r) (do_destroy_free s e, setR r e emptyR emptyR)
-| SR_Other s s' r :
+    region_step (s, r) (do_destroy_free s e, set_enclave_regions r e empty_region empty_region)
+| RegionLayoutUnchanged s s' r :
     step s s' ->
     (forall e, state s e = INVALID <-> state s' e = INVALID) ->
-    stepR (s, r) (s', r).
+    region_step (s, r) (s', r).
 ```
 
-`stepR` は、状態と配置の組 `(s, r)` についての遷移関係である。規則は3つある。
+`region_step` は、状態と配置の組 `(s, r)` についての遷移関係である。規則は3つある。
 
 | 規則 | 行 | 前提 | 遷移後 |
 |---|---|---|---|
-| `SR_Create` | 96〜99 | `S_Create` の前提（`ctx s h = Host`、`state s e = INVALID`）、`NoOverlap r e Re Ra`、`~ Empty Re`、`~ Empty Ra`（どちらの領域も空でない） | 状態は `do_create s e d m0`、配置は `setR r e Re Ra` |
-| `SR_DestroyFree` | 100〜102 | `S_DestroyFree` の前提（`state s e = DESTROYING`、`phase s e = ZEROED`） | 状態は `do_destroy_free s e`、配置は `setR r e emptyR emptyR`（`e` の領域を空にする） |
-| `SR_Other` | 103〜106 | `step s s'`（`ADM.v` の遷移）、`forall e, state s e = INVALID <-> state s' e = INVALID`（存在するエンクレーブの集合が変わらない） | 状態は `s'`、配置は `r` のまま |
+| `RegionCreate` | 96〜99 | `S_Create` の前提（`ctx s h = Host`、`state s e = INVALID`）、`NoOverlap r e Re Ra`、`~ Empty Re`、`~ Empty Ra`（どちらの領域も空でない） | 状態は `do_create s e d m0`、配置は `set_enclave_regions r e Re Ra` |
+| `RegionRelease` | 100〜102 | `S_DestroyFree` の前提（`state s e = DESTROYING`、`phase s e = ZEROED`） | 状態は `do_destroy_free s e`、配置は `set_enclave_regions r e empty_region empty_region`（`e` の領域を空にする） |
+| `RegionLayoutUnchanged` | 103〜106 | `step s s'`（`ADM.v` の遷移）、`forall e, state s e = INVALID <-> state s' e = INVALID`（存在するエンクレーブの集合が変わらない） | 状態は `s'`、配置は `r` のまま |
 
-`SR_Other` の2つ目の前提によって、作成と解放は `SR_Other` には当たらない。作成は `INVALID` を `FRESH` に、解放は `DESTROYING` を `INVALID` に変えるからである。したがって、領域を変えずに作成や解放をすることはできない。
+`RegionLayoutUnchanged` の2つ目の前提によって、作成と解放は `RegionLayoutUnchanged` には当たらない。作成は `INVALID` を `FRESH` に、解放は `DESTROYING` を `INVALID` に変えるからである。したがって、領域を変えずに作成や解放をすることはできない。
 
 **`ADMRegions.v` 108〜111 行**
 
 ```coq
 (** The pairs reachable from [init] with every region empty. *)
-Inductive reachableR : St * Rg -> Prop :=
-| RR_init : reachableR (init, mkRg (fun _ => emptyR) (fun _ => emptyR))
-| RR_step p p' : reachableR p -> stepR p p' -> reachableR p'.
+Inductive region_reachable : St * RegionLayout -> Prop :=
+| RegionReachableInit : region_reachable (init, mkRegionLayout (fun _ => empty_region) (fun _ => empty_region))
+| RegionReachableStep p p' : region_reachable p -> region_step p p' -> region_reachable p'.
 ```
 
-`reachableR` は、領域つきのモデルでの到達可能性である。`ADM.v` の `reachable` と同じ形で、初期の組は「`init` と、すべての領域が空の配置」である。
+`region_reachable` は、領域つきのモデルでの到達可能性である。`ADM.v` の `reachable` と同じ形で、初期の組は「`init` と、すべての領域が空の配置」である。
 
 ### 2.6 `ADM.v` のモデルとの関係
 
@@ -2500,7 +2589,7 @@ Inductive reachableR : St * Rg -> Prop :=
 
 ```coq
 (** Without the regions, a step and a reachable pair are those of [ADM]. *)
-Lemma stepR_step : forall p p', stepR p p' -> step (fst p) (fst p').
+Lemma region_step_projects_to_adm_step : forall p p', region_step p p' -> step (fst p) (fst p').
 Proof.
   intros p p' H. destruct H; cbn.
   - eapply S_Create; eassumption.
@@ -2509,11 +2598,11 @@ Proof.
 Qed.
 ```
 
-補題 `stepR_step` は、領域つきの遷移から配置を忘れると、`ADM.v` の遷移になることを述べる。`fst p` は組 `p` の第1成分（状態）である。
+補題 `region_step_projects_to_adm_step` は、領域つきの遷移から配置を忘れると、`ADM.v` の遷移になることを述べる。`fst p` は組 `p` の第1成分（状態）である。
 
 | 行 | タクティク | 内容 |
 |---|---|---|
-| 116 | `intros p p' H. destruct H; cbn.` | `stepR` の3つの規則で場合分けする。`cbn` で `fst (s, r)` を `s` にする |
+| 116 | `intros p p' H. destruct H; cbn.` | `region_step` の3つの規則で場合分けする。`cbn` で `fst (s, r)` を `s` にする |
 | 117 | `eapply S_Create; eassumption` | 作成。`ADM.v` の規則 `S_Create` を使い、その前提を仮定から探す |
 | 118 | `eapply S_DestroyFree; eassumption` | 解放。同じ |
 | 119 | `assumption` | その他。`step s s'` が前提にある |
@@ -2521,30 +2610,30 @@ Qed.
 **`ADMRegions.v` 122〜127 行**
 
 ```coq
-Lemma reachableR_reachable : forall p, reachableR p -> reachable (fst p).
+Lemma region_reachable_projects_to_adm_reachable : forall p, region_reachable p -> reachable (fst p).
 Proof.
   induction 1.
   - apply R_init.
-  - eapply R_step; [eassumption | apply stepR_step; assumption].
+  - eapply R_step; [eassumption | apply region_step_projects_to_adm_step; assumption].
 Qed.
 ```
 
-補題 `reachableR_reachable` は、領域つきのモデルで到達可能な組の状態は、`ADM.v` のモデルでも到達可能であることを述べる。`reachableR` についての帰納法（`induction 1`）で示す。初期の組は `R_init`、遷移は `R_step` と `stepR_step` による。`[a | b]` は、2つのゴールにそれぞれ `a`、`b` を行うことを表す。
+補題 `region_reachable_projects_to_adm_reachable` は、領域つきのモデルで到達可能な組の状態は、`ADM.v` のモデルでも到達可能であることを述べる。`region_reachable` についての帰納法（`induction 1`）で示す。初期の組は `R_init`、遷移は `R_step` と `region_step_projects_to_adm_step` による。`[a | b]` は、2つのゴールにそれぞれ `a`、`b` を行うことを表す。
 
 この補題によって、`ADM.v` のすべての定理が、領域つきのモデルの状態についても使える。
 
-### 2.7 `step_cases`
+### 2.7 `step_cases_by_enclave_lifecycle`
 
 **`ADMRegions.v` 129〜160 行**
 
 ```coq
 (** Every step from a reachable state is a creation, a release, or a step
-    that keeps the set of existing enclaves; so [stepR] has a counterpart
-    for every step of [ADM.step].
+    that keeps the set of existing enclaves. A creation in [region_step]
+    additionally requires a choice of nonempty, disjoint regions.
 
     A transition that changes [state] has a guard on [state], except
     [S_ValidateFail]; there the enclave has a runner, so it is running. *)
-Lemma step_cases : forall s s', reachable s -> step s s' ->
+Lemma step_cases_by_enclave_lifecycle : forall s s', reachable s -> step s s' ->
   (exists h e d m0, ctx s h = Host /\ state s e = INVALID /\
                     s' = do_create s e d m0) \/
   (exists e, state s e = DESTROYING /\ phase s e = ZEROED /\
@@ -2561,10 +2650,10 @@ Proof.
       do_enc_write, do_adv_write, updE; cbn;
     try destruct (eid_eq_dec x e); subst; try tauto;
     try (split; intro; intuition congruence).
-  (* S_ValidateFail: the enclave has a runner, so it is RUNNING (i_l1b) *)
+  (* S_ValidateFail: the enclave has a runner, so it is RUNNING (inv_runner_phase_and_context) *)
   match goal with
   | Hr : _ = Some _ |- _ =>
-      pose proof (proj1 (i_l1b _ _ _ _ _ _
+      pose proof (proj1 (inv_runner_phase_and_context _ _ _ _ _ _
                            (inv_reachable Hart EID Data Meta hart_eq_dec
                               eid_eq_dec Zero WF s R) _ _ Hr))
   end.
@@ -2572,7 +2661,7 @@ Proof.
 Qed.
 ```
 
-補題 `step_cases` は、到達可能な状態からの `ADM.v` の遷移が、次の3つのどれかであることを述べる。
+補題 `step_cases_by_enclave_lifecycle` は、到達可能な状態からの `ADM.v` の遷移が、次の3つのどれかであることを述べる。
 
 | 行 | 場合 |
 |---|---|
@@ -2580,7 +2669,7 @@ Qed.
 | 138、139 | 解放である（`s' = do_destroy_free s e` で、解放の前提が成り立つ） |
 | 140 | 存在するエンクレーブの集合を変えない |
 
-3つは、`stepR` の3つの規則の前提に当たる。したがって、`ADM.v` のどの遷移にも、対応する `stepR` の遷移がある（配置が `NoOverlap` を満たせる限り）。領域つきのモデルは、`ADM.v` の遷移を取りこぼしていない。
+この補題は到達可能な状態からの遷移を3通りに分類する。作成を `RegionCreate` として実行するには、さらに `NoOverlap` を満たす空でない EPM と ADM を選べることが必要である。
 
 | 行 | タクティク | 内容 |
 |---|---|---|
@@ -2603,7 +2692,7 @@ Qed.
   state s e = INVALID <-> DESTROYING = INVALID
 ```
 
-右辺は成り立たないので、`state s e = INVALID` でないことを示す必要がある。ところが `S_ValidateFail` の前提には `state` についてのものがない。そこで、153〜158 行は `ADM.v` の不変条件を使う。`inv_reachable … s R` は `Inv s` の証明で、その `i_l1b` に `H0` を渡すと「`state s e = RUNNING` かつ …」が得られる。`proj1` で前半を取り出す。`i_l1b` の後の `_` は、Rocq に推論させる引数である。
+右辺は成り立たないので、`state s e = INVALID` でないことを示す必要がある。ところが `S_ValidateFail` の前提には `state` についてのものがない。そこで、153〜158 行は `ADM.v` の不変条件を使う。`inv_reachable … s R` は `Inv s` の証明で、その `inv_runner_phase_and_context` に `H0` を渡すと「`state s e = RUNNING` かつ …」が得られる。`proj1` で前半を取り出す。`inv_runner_phase_and_context` の後の `_` は、Rocq に推論させる引数である。
 
 これで `state s e = RUNNING` が仮定に加わり、両辺とも成り立たないので同値である（159 行）。補題の前提に「`s` は到達可能」があるのは、このためである。
 
@@ -2618,13 +2707,13 @@ Qed.
 **`ADMRegions.v` 164〜167 行**
 
 ```coq
-(** K1: protected regions are pairwise disjoint. *)
-Definition K1_RegionsDisjoint (r : Rg) : Prop :=
-  (forall e, Disjoint (epm r e) (adm r e) /\ Disjoint (Prot r e) SMRegion) /\
-  (forall e1 e2, e1 <> e2 -> Disjoint (Prot r e1) (Prot r e2)).
+(** Protected regions are pairwise disjoint. *)
+Definition regions_disjoint (r : RegionLayout) : Prop :=
+  (forall e, Disjoint (epm r e) (adm r e) /\ Disjoint (protected_region r e) SMRegion) /\
+  (forall e1 e2, e1 <> e2 -> Disjoint (protected_region r e1) (protected_region r e2)).
 ```
 
-`K1_RegionsDisjoint r` は、配置 `r` で保護領域が重ならないことを表す。2つの部分の `/\` である。
+`regions_disjoint r` は、配置 `r` で保護領域が重ならないことを表す。2つの部分の `/\` である。
 
 | 行 | 内容 |
 |---|---|
@@ -2635,108 +2724,108 @@ Definition K1_RegionsDisjoint (r : Rg) : Prop :=
 
 ```coq
 (** Regions exist exactly while the enclave exists. *)
-Definition K_RegionsFollowLifecycle (s : St) (r : Rg) : Prop :=
+Definition regions_empty_iff_invalid (s : St) (r : RegionLayout) : Prop :=
   forall e, state s e = INVALID <-> (Empty (epm r e) /\ Empty (adm r e)).
 ```
 
-`K_RegionsFollowLifecycle s r` は、「`e` が存在しない（`INVALID`）」ことと「`e` の EPM も ADM も空である」ことが同値であることを表す。領域があるのは、エンクレーブが存在する間だけである。
+`regions_empty_iff_invalid s r` は、「`e` が存在しない（`INVALID`）」ことと「`e` の EPM も ADM も空である」ことが同値であることを表す。領域があるのは、エンクレーブが存在する間だけである。
 
-### 2.9 `K1_reachable`
+### 2.9 `disjointness_invariant`
 
 **`ADMRegions.v` 173〜193 行**
 
 ```coq
-(** K1 is an invariant.  [NoOverlap] gives it for the regions of a new
+(** Region disjointness is invariant.  [NoOverlap] gives it for the regions of a new
     enclave, a release empties two regions, and the other steps change
     none. *)
-Lemma K1_reachable : forall p, reachableR p -> K1_RegionsDisjoint (snd p).
+Lemma disjointness_invariant : forall p, region_reachable p -> regions_disjoint (snd p).
 Proof.
-  unfold K1_RegionsDisjoint, Disjoint, Prot, Union.
-  induction 1 as [|p p' _ [IH1 IH2] H].
-  - cbn. unfold emptyR. firstorder.
-  - destruct H as [s r h e d m0 Re Ra _ _ [N1 [N2 N3]] _ _ | s r e _ _ | ];
-      cbn in *; unfold Disjoint, Union, emptyR in *; [split | split | auto].
-    + intro x. destruct (eid_eq_dec x e); [subst; split; auto | apply IH1].
+  unfold regions_disjoint, Disjoint, protected_region, Union.
+  induction 1 as [|p p' _ [IHwithin_enclave IHbetween_enclaves] H].
+  - cbn. unfold empty_region. firstorder.
+  - destruct H as [s r h e d m0 Re Ra _ _ [Hepm_adm_disjoint [Hsm_disjoint Hother_enclaves_disjoint]] _ _ | s r e _ _ | ];
+      cbn in *; unfold Disjoint, Union, empty_region in *; [split | split | auto].
+    + intro x. destruct (eid_eq_dec x e); [subst; split; auto | apply IHwithin_enclave].
     + intros e1 e2 Hne a.
       destruct (eid_eq_dec e1 e), (eid_eq_dec e2 e); subst;
-        [congruence | | | apply (IH2 e1 e2 Hne a)].
-      * exact (N3 e2 (fun E => Hne (eq_sym E)) a).
-      * intros H1 H2. exact (N3 e1 Hne a H2 H1).
-    + intro x. destruct (eid_eq_dec x e); [tauto | apply IH1].
+        [congruence | | | apply (IHbetween_enclaves e1 e2 Hne a)].
+      * exact (Hother_enclaves_disjoint e2 (fun E => Hne (eq_sym E)) a).
+      * intros Hin_existing Hin_new. exact (Hother_enclaves_disjoint e1 Hne a Hin_new Hin_existing).
+    + intro x. destruct (eid_eq_dec x e); [tauto | apply IHwithin_enclave].
     + intros e1 e2 Hne a.
       destruct (eid_eq_dec e1 e), (eid_eq_dec e2 e); try tauto.
-      apply (IH2 e1 e2 Hne a).
+      apply (IHbetween_enclaves e1 e2 Hne a).
 Qed.
 ```
 
-補題 `K1_reachable` は、到達可能などの組でも K1 が成り立つことを述べる。`snd p` は組 `p` の第2成分（配置）である。`reachableR` についての帰納法で示す。
+補題 `disjointness_invariant` は、到達可能などの組でも K1 が成り立つことを述べる。`snd p` は組 `p` の第2成分（配置）である。`region_reachable` についての帰納法で示す。
 
 | 行 | タクティク | 内容 |
 |---|---|---|
-| 178 | `unfold K1_RegionsDisjoint, Disjoint, Prot, Union` | 定義を展開する。`Disjoint` は「両方に入るアドレスがあれば `False`」の形になる |
-| 179 | `induction 1 as [\|p p' _ [IH1 IH2] H]` | 帰納法。遷移の場合の名前を付ける。`_` は使わない仮定を捨てる。帰納法の仮定（遷移前の K1）は、2つの部分 `IH1`（166 行の部分）と `IH2`（167 行の部分）に分ける。`H` は `stepR p p'` |
-| 180 | `cbn. unfold emptyR. firstorder.` | 初期の組。すべての領域が空なので、「入るアドレス」は `False` である。`firstorder` は一階述語論理の自動証明 |
-| 181 | `destruct H as [… \| … \| ]` | 遷移を3つの規則で場合分けする。作成では、`NoOverlap` の3条件を `N1`、`N2`、`N3` と名付ける。使わない前提は `_` で捨てる |
-| 182 | `cbn in *; unfold Disjoint, Union, emptyR in *; [split \| split \| auto]` | 作成と解放は、K1 の2つの部分に分ける（ゴールは2個ずつ）。その他の遷移は配置が変わらないので、帰納法の仮定そのまま（`auto`） |
+| 178 | `unfold regions_disjoint, Disjoint, protected_region, Union` | 定義を展開する。`Disjoint` は「両方に入るアドレスがあれば `False`」の形になる |
+| 179 | `induction 1 as [\|p p' _ [IHwithin_enclave IHbetween_enclaves] H]` | 帰納法。遷移の場合の名前を付ける。`_` は使わない仮定を捨てる。帰納法の仮定（遷移前の K1）は、2つの部分 `IHwithin_enclave`（166 行の部分）と `IHbetween_enclaves`（167 行の部分）に分ける。`H` は `region_step p p'` |
+| 180 | `cbn. unfold empty_region. firstorder.` | 初期の組。すべての領域が空なので、「入るアドレス」は `False` である。`firstorder` は一階述語論理の自動証明 |
+| 181 | `destruct H as [… \| … \| ]` | 遷移を3つの規則で場合分けする。作成では、`NoOverlap` の3条件を `Hepm_adm_disjoint`、`Hsm_disjoint`、`Hother_enclaves_disjoint` と名付ける。使わない前提は `_` で捨てる |
+| 182 | `cbn in *; unfold Disjoint, Union, empty_region in *; [split \| split \| auto]` | 作成と解放は、K1 の2つの部分に分ける（ゴールは2個ずつ）。その他の遷移は配置が変わらないので、帰納法の仮定そのまま（`auto`） |
 
 ここで4個のゴールが残る。`+` で区切った4つが、それぞれを閉じる。
 
 | 行 | ゴール | 内容 |
 |---|---|---|
-| 183 | 作成、166 行の部分 | エンクレーブ `x` について示す。`x = e`（新しいエンクレーブ）なら、`N1`（EPM と ADM が交わらない）と `N2`（SM と交わらない）。`x <> e` なら領域は変わらないので `IH1` |
+| 183 | 作成、166 行の部分 | エンクレーブ `x` について示す。`x = e`（新しいエンクレーブ）なら、`Hepm_adm_disjoint`（EPM と ADM が交わらない）と `Hsm_disjoint`（SM と交わらない）。`x <> e` なら領域は変わらないので `IHwithin_enclave` |
 | 184〜188 | 作成、167 行の部分 | 異なる `e1`、`e2` について示す。それぞれが `e` と等しいかどうかで4通りに分ける（下の表） |
-| 189 | 解放、166 行の部分 | `x = e` なら領域は空なので明らか（`tauto`）。`x <> e` なら `IH1` |
-| 190〜192 | 解放、167 行の部分 | `e1` か `e2` が `e` なら、その領域は空なので明らか（`try tauto`）。どちらも `e` でなければ `IH2` |
+| 189 | 解放、166 行の部分 | `x = e` なら領域は空なので明らか（`tauto`）。`x <> e` なら `IHwithin_enclave` |
+| 190〜192 | 解放、167 行の部分 | `e1` か `e2` が `e` なら、その領域は空なので明らか（`try tauto`）。どちらも `e` でなければ `IHbetween_enclaves` |
 
 184〜188 行の4通り：
 
 | `e1` | `e2` | 行 | 閉じ方 |
 |---|---|---|---|
 | `= e` | `= e` | 186 | `e1 <> e2` に反する（`congruence`） |
-| `= e` | `<> e` | 187 | 新しい領域と `e2` の領域。`N3` を `e2` に使う。`N3` が求める `e2 <> e` は、`Hne : e <> e2` の左右を入れ替えて作る（`fun E => Hne (eq_sym E)`） |
-| `<> e` | `= e` | 188 | `e1` の領域と新しい領域。`N3` を `e1` に使う。2つの前提の順序が逆なので、`H1`、`H2` を入れ替えて渡す |
-| `<> e` | `<> e` | 186 | どちらも変わらないので `IH2` |
+| `= e` | `<> e` | 187 | 新しい領域と `e2` の領域。`Hother_enclaves_disjoint` を `e2` に使う。`Hother_enclaves_disjoint` が求める `e2 <> e` は、`Hne : e <> e2` の左右を入れ替えて作る（`fun E => Hne (eq_sym E)`） |
+| `<> e` | `= e` | 188 | `e1` の領域と新しい領域。`Hother_enclaves_disjoint` を `e1` に使う。2つの前提の順序が逆なので、`Hin_existing`、`Hin_new` を入れ替えて渡す |
+| `<> e` | `<> e` | 186 | どちらも変わらないので `IHbetween_enclaves` |
 
 `*` は、`+` の中でさらにゴールを区切る記号である。
 
 要点は、作成の前提 `NoOverlap` が、新しい領域についての K1 をちょうど与えることである。他のエンクレーブの領域は変わらないので、帰納法の仮定で足りる。
 
-### 2.10 `lifecycle_reachable`
+### 2.10 `region_lifecycle_invariant`
 
 **`ADMRegions.v` 195〜212 行**
 
 ```coq
-(** So is [K_RegionsFollowLifecycle]: a creation picks non-empty regions,
+(** So is [regions_empty_iff_invalid]: a creation picks non-empty regions,
     a release empties them, and the other steps keep the set of existing
     enclaves. *)
-Lemma lifecycle_reachable : forall p, reachableR p ->
-  K_RegionsFollowLifecycle (fst p) (snd p).
+Lemma region_lifecycle_invariant : forall p, region_reachable p ->
+  regions_empty_iff_invalid (fst p) (snd p).
 Proof.
-  unfold K_RegionsFollowLifecycle, Empty.
+  unfold regions_empty_iff_invalid, Empty.
   induction 1 as [|p p' _ IH H].
-  - cbn. unfold emptyR. tauto.
+  - cbn. unfold empty_region. tauto.
   - destruct H as [s r h e d m0 Re Ra _ _ _ NRe NRa | s r e _ _ | s s' r _ Hi];
       cbn in *; intro x.
     + unfold updE; cbn. destruct (eid_eq_dec x e); [subst | apply IH].
       split; [discriminate | intros [E _]; contradiction].
     + unfold updE; cbn. destruct (eid_eq_dec x e); [subst | apply IH].
-      unfold emptyR. tauto.
-    + destruct (Hi x) as [Hi1 Hi2]. destruct (IH x) as [IH1 IH2].
-      split; intro Hx; [apply IH1, Hi2, Hx | apply Hi1, IH2, Hx].
+      unfold empty_region. tauto.
+    + destruct (Hi x) as [Hinvalid_after Hinvalid_before]. destruct (IH x) as [Hinvalid_implies_empty Hempty_implies_invalid].
+      split; intro Hx; [apply Hinvalid_implies_empty, Hinvalid_before, Hx | apply Hinvalid_after, Hempty_implies_invalid, Hx].
 Qed.
 ```
 
-補題 `lifecycle_reachable` は、到達可能などの組でも「存在しないことと、領域が空であることは同値」が成り立つことを述べる。
+補題 `region_lifecycle_invariant` は、到達可能などの組でも「存在しないことと、領域が空であることは同値」が成り立つことを述べる。
 
 | 行 | タクティク | 内容 |
 |---|---|---|
-| 201 | `unfold K_RegionsFollowLifecycle, Empty` | 定義を展開する |
+| 201 | `unfold regions_empty_iff_invalid, Empty` | 定義を展開する |
 | 202 | `induction 1 as [\|p p' _ IH H]` | 帰納法 |
-| 203 | `cbn. unfold emptyR. tauto.` | 初期の組。すべて `INVALID` で、すべての領域が空 |
+| 203 | `cbn. unfold empty_region. tauto.` | 初期の組。すべて `INVALID` で、すべての領域が空 |
 | 204、205 | `destruct H as […]; cbn in *; intro x` | 3つの規則で場合分けする。作成では、「空でない」の前提を `NRe`、`NRa` と名付ける。`x` は任意のエンクレーブ |
 | 206、207 | 作成 | `x <> e` なら変わらないので `IH`。`x = e` なら、左辺は `FRESH = INVALID` で成り立たず（`discriminate`）、右辺「`Re` も `Ra` も空」は `NRe` に反する（`contradiction`）。両辺とも成り立たないので同値 |
 | 208、209 | 解放 | `x <> e` なら `IH`。`x = e` なら、左辺は `INVALID = INVALID`、右辺は「空の領域は空」で、両辺とも成り立つ（`tauto`） |
-| 210、211 | その他 | 配置は変わらない。`SR_Other` の前提 `Hi`（`INVALID` かどうかは遷移の前後で同じ）と `IH` の同値をつなぐ |
+| 210、211 | その他 | 配置は変わらない。`RegionLayoutUnchanged` の前提 `Hi`（`INVALID` かどうかは遷移の前後で同じ）と `IH` の同値をつなぐ |
 
 作成の前提に「領域は空でない」があるのは、この性質のためである。
 
@@ -2781,7 +2870,7 @@ Definition EpmPerm (s : St) (h : Hart) (e : EID) : MPerm :=
 ```coq
 (** [MatchPerms s r h a p]: [p] is the permission of some middle-priority
     entry of hart [h] that matches address [a]. *)
-Definition MatchPerms (s : St) (r : Rg) (h : Hart) (a : Addr) (p : MPerm)
+Definition MatchPerms (s : St) (r : RegionLayout) (h : Hart) (a : Addr) (p : MPerm)
   : Prop :=
   (exists e, epm r e a /\ p = EpmPerm s h e) \/
   (exists e, adm r e a /\ p = MP (pmp s e h)).
@@ -2801,7 +2890,7 @@ Definition MatchPerms (s : St) (r : Rg) (h : Hart) (a : Addr) (p : MPerm)
 **`ADMRegions.v` 233〜235 行**
 
 ```coq
-(** Consequences of K1, for any state and any placement that satisfies
+(** Consequences of region disjointness, for any state and any placement that satisfies
     it. *)
 Section Derived.
 ```
@@ -2809,8 +2898,8 @@ Section Derived.
 **`ADMRegions.v` 237〜238 行**
 
 ```coq
-Variables (s : St) (r : Rg).
-Hypothesis K1 : K1_RegionsDisjoint r.
+Variables (s : St) (r : RegionLayout).
+Hypothesis Hdisjoint : regions_disjoint r.
 ```
 
 セクション `Derived` では、状態 `s` と配置 `r` を固定し、`r` が K1 を満たすと仮定する。到達可能であることは仮定しない。ここの補題は、K1 を満たすどんな配置についても成り立つ。
@@ -2818,52 +2907,52 @@ Hypothesis K1 : K1_RegionsDisjoint r.
 **`ADMRegions.v` 240〜246 行**
 
 ```coq
-(** K2: the SM region is matched by no enclave entry, so the
+(** The SM region is matched by no enclave entry, so the
     highest-priority entry alone decides, and it grants nothing. *)
-Lemma SMNotShadowed : forall a h p, SMRegion a -> ~ MatchPerms s r h a p.
+Lemma no_enclave_entry_matches_sm : forall a h p, SMRegion a -> ~ MatchPerms s r h a p.
 Proof.
   intros a h p Ha [[e [He _]] | [e [He _]]];
-    apply (proj2 (proj1 K1 e) a); unfold Prot, Union; auto.
+    apply (proj2 (proj1 Hdisjoint e) a); unfold protected_region, Union; auto.
 Qed.
 ```
 
-補題 `SMNotShadowed`（K2）は、SM の領域のアドレス `a` には、エンクレーブ用のどのエントリもマッチしないことを述べる。したがって、SM の領域では最も優先度の高い SM のエントリだけが効き、それは何も許さない。
+補題 `no_enclave_entry_matches_sm`（K2）は、SM の領域のアドレス `a` には、エンクレーブ用のどのエントリもマッチしないことを述べる。したがって、SM の領域では最も優先度の高い SM のエントリだけが効き、それは何も許さない。
 
 | 行 | タクティク | 内容 |
 |---|---|---|
 | 244 | `intros a h p Ha [[e [He _]] \| [e [He _]]]` | `Ha`：`a` は SM の領域にある。`MatchPerms` の2つの場合を分け、それぞれ「`a` は `e` の EPM に入る」「`a` は `e` の ADM に入る」を `He` とする |
-| 245 | `apply (proj2 (proj1 K1 e) a)` | K1 の「`e` の保護領域は SM の領域と交わらない」を `a` に使う。示すのは「`a` は `e` の保護領域に入る」と「`a` は SM の領域に入る」 |
-| 245 | `unfold Prot, Union; auto` | 前者は `He`、後者は `Ha` |
+| 245 | `apply (proj2 (proj1 Hdisjoint e) a)` | K1 の「`e` の保護領域は SM の領域と交わらない」を `a` に使う。示すのは「`a` は `e` の保護領域に入る」と「`a` は SM の領域に入る」 |
+| 245 | `unfold protected_region, Union; auto` | 前者は `He`、後者は `Ha` |
 
-`proj1 K1` は K1 の前半（166 行）、`proj1 K1 e` はそれをエンクレーブ `e` に当てはめたもの、その `proj2` が SM についての部分である。
+`proj1 Hdisjoint` は K1 の前半（166 行）、`proj1 Hdisjoint e` はそれをエンクレーブ `e` に当てはめたもの、その `proj2` が SM についての部分である。
 
 **`ADMRegions.v` 248〜260 行**
 
 ```coq
 (** Whatever the priority order of the middle entries, an address of the
     EPM of [e] is matched only by the EPM entry of [e]. *)
-Lemma EPMIsolated : forall e h a p,
+Lemma epm_entry_permission_unique : forall e h a p,
   epm r e a -> (MatchPerms s r h a p <-> p = EpmPerm s h e).
 Proof.
   intros e h a p Ha. split.
   - intros [[e' [He' P]] | [e' [He' _]]];
       destruct (eid_eq_dec e' e); subst; auto; exfalso.
-    + apply (proj2 K1 e' e n a); unfold Prot, Union; auto.
-    + apply (proj1 (proj1 K1 e) a); auto.
-    + apply (proj2 K1 e' e n a); unfold Prot, Union; auto.
+    + apply (proj2 Hdisjoint e' e n a); unfold protected_region, Union; auto.
+    + apply (proj1 (proj1 Hdisjoint e) a); auto.
+    + apply (proj2 Hdisjoint e' e n a); unfold protected_region, Union; auto.
   - intro P. left. eauto.
 Qed.
 ```
 
-補題 `EPMIsolated` は、エンクレーブ `e` の EPM のアドレス `a` について、`MatchPerms` を満たす権限が `EpmPerm s h e` ただ1つであることを述べる。ADM の共有によって、他のエンクレーブの EPM が見えることはない。
+補題 `epm_entry_permission_unique` は、エンクレーブ `e` の EPM のアドレス `a` について、`MatchPerms` を満たす権限が `EpmPerm s h e` ただ1つであることを述べる。ADM の共有によって、他のエンクレーブの EPM が見えることはない。
 
 | 行 | タクティク | 内容 |
 |---|---|---|
 | 253 | `intros e h a p Ha. split.` | `Ha`：`a` は `e` の EPM に入る。同値を2つの向きに分ける |
 | 254、255 | `intros […]; destruct (eid_eq_dec e' e); subst; auto; exfalso` | 左から右。`a` にマッチするエントリが、エンクレーブ `e'` の EPM か ADM かで分け、さらに `e' = e` かどうかで分ける。「`e` 自身の EPM」の場合は結論そのもの（`auto`）。残りの3つは、起こりえないことを示す |
-| 256 | `apply (proj2 K1 e' e n a)` | `e'` の EPM（`e' <> e`）。異なるエンクレーブの保護領域は交わらない |
-| 257 | `apply (proj1 (proj1 K1 e) a)` | `e` 自身の ADM。同じエンクレーブの EPM と ADM は交わらない |
-| 258 | `apply (proj2 K1 e' e n a)` | `e'` の ADM（`e' <> e`）。異なるエンクレーブの保護領域は交わらない |
+| 256 | `apply (proj2 Hdisjoint e' e n a)` | `e'` の EPM（`e' <> e`）。異なるエンクレーブの保護領域は交わらない |
+| 257 | `apply (proj1 (proj1 Hdisjoint e) a)` | `e` 自身の ADM。同じエンクレーブの EPM と ADM は交わらない |
+| 258 | `apply (proj2 Hdisjoint e' e n a)` | `e'` の ADM（`e' <> e`）。異なるエンクレーブの保護領域は交わらない |
 | 259 | `intro P. left. eauto.` | 右から左。`e` の EPM のエントリがマッチする |
 
 **`ADMRegions.v` 262〜275 行**
@@ -2872,20 +2961,20 @@ Qed.
 (** Whatever the priority order, the permission that applies to an address
     of the ADM of [e] is exactly [pmp s e h].  So the theorems of [ADM]
     about [pmp] are about the addresses of the ADM. *)
-Lemma ADMPermFaithful : forall e h a p,
+Lemma adm_entry_permission_matches_pmp : forall e h a p,
   adm r e a -> (MatchPerms s r h a p <-> p = MP (pmp s e h)).
 Proof.
   intros e h a p Ha. split.
   - intros [[e' [He' _]] | [e' [He' P]]];
       destruct (eid_eq_dec e' e); subst; auto; exfalso.
-    + apply (proj1 (proj1 K1 e) a); auto.
-    + apply (proj2 K1 e' e n a); unfold Prot, Union; auto.
-    + apply (proj2 K1 e' e n a); unfold Prot, Union; auto.
+    + apply (proj1 (proj1 Hdisjoint e) a); auto.
+    + apply (proj2 Hdisjoint e' e n a); unfold protected_region, Union; auto.
+    + apply (proj2 Hdisjoint e' e n a); unfold protected_region, Union; auto.
   - intro P. right. eauto.
 Qed.
 ```
 
-補題 `ADMPermFaithful` は、エンクレーブ `e` の ADM のアドレス `a` について、`MatchPerms` を満たす権限が `pmp s e h` ただ1つであることを述べる。証明は `EPMIsolated` と同じ形である。
+補題 `adm_entry_permission_matches_pmp` は、エンクレーブ `e` の ADM のアドレス `a` について、`MatchPerms` を満たす権限が `pmp s e h` ただ1つであることを述べる。証明は `epm_entry_permission_unique` と同じ形である。
 
 | 行 | 場合 | 閉じ方 |
 |---|---|---|
@@ -2903,7 +2992,7 @@ Qed.
 End Derived.
 ```
 
-セクション `Derived` を閉じる。3つの補題は、「すべての `s`、`r` について、`K1_RegionsDisjoint r` ならば」という形になる。
+セクション `Derived` を閉じる。3つの補題は、「すべての `s`、`r` について、`regions_disjoint r` ならば」という形になる。
 
 ### 2.13 到達可能な状態についての定理
 
@@ -2920,85 +3009,85 @@ End Derived.
 **`ADMRegions.v` 283〜285 行**
 
 ```coq
-Theorem K1_RegionsDisjoint_holds : forall s r,
-  reachableR (s, r) -> K1_RegionsDisjoint r.
-Proof. intros s r H. exact (K1_reachable _ H). Qed.
+Theorem reachable_regions_disjoint : forall s r,
+  region_reachable (s, r) -> regions_disjoint r.
+Proof. intros s r H. exact (disjointness_invariant _ H). Qed.
 ```
 
-定理 `K1_RegionsDisjoint_holds`（K1）。`K1_reachable` を組 `(s, r)` に使う。`snd (s, r)` は `r` に計算されるので、そのまま合う。
+定理 `reachable_regions_disjoint`（K1）。`disjointness_invariant` を組 `(s, r)` に使う。`snd (s, r)` は `r` に計算されるので、そのまま合う。
 
 **`ADMRegions.v` 287〜289 行**
 
 ```coq
-Theorem K_RegionsFollowLifecycle_holds : forall s r,
-  reachableR (s, r) -> K_RegionsFollowLifecycle s r.
-Proof. intros s r H. exact (lifecycle_reachable _ H). Qed.
+Theorem reachable_regions_empty_iff_invalid : forall s r,
+  region_reachable (s, r) -> regions_empty_iff_invalid s r.
+Proof. intros s r H. exact (region_lifecycle_invariant _ H). Qed.
 ```
 
-定理 `K_RegionsFollowLifecycle_holds`。`lifecycle_reachable` を使う。
+定理 `reachable_regions_empty_iff_invalid`。`region_lifecycle_invariant` を使う。
 
 **`ADMRegions.v` 291〜295 行**
 
 ```coq
-Theorem K2_SMNotShadowed : forall s r a h p,
-  reachableR (s, r) -> SMRegion a -> ~ MatchPerms s r h a p.
+Theorem reachable_sm_excludes_enclave_entries : forall s r a h p,
+  region_reachable (s, r) -> SMRegion a -> ~ MatchPerms s r h a p.
 Proof.
-  intros s r a h p H. apply SMNotShadowed. exact (K1_reachable _ H).
+  intros s r a h p H. apply no_enclave_entry_matches_sm. exact (disjointness_invariant _ H).
 Qed.
 ```
 
-定理 `K2_SMNotShadowed`（K2）。補題 `SMNotShadowed` を使う（`apply`）。その前提である K1 を、`K1_reachable` で示す。
+定理 `reachable_sm_excludes_enclave_entries`（K2）。補題 `no_enclave_entry_matches_sm` を使う（`apply`）。その前提である K1 を、`disjointness_invariant` で示す。
 
 **`ADMRegions.v` 297〜301 行**
 
 ```coq
-Theorem K_EPMIsolated : forall s r e h a p,
-  reachableR (s, r) -> epm r e a -> (MatchPerms s r h a p <-> p = EpmPerm s h e).
+Theorem reachable_epm_entry_permission_unique : forall s r e h a p,
+  region_reachable (s, r) -> epm r e a -> (MatchPerms s r h a p <-> p = EpmPerm s h e).
 Proof.
-  intros s r e h a p H. apply EPMIsolated. exact (K1_reachable _ H).
+  intros s r e h a p H. apply epm_entry_permission_unique. exact (disjointness_invariant _ H).
 Qed.
 ```
 
-定理 `K_EPMIsolated`。補題 `EPMIsolated` と `K1_reachable` による。
+定理 `reachable_epm_entry_permission_unique`。補題 `epm_entry_permission_unique` と `disjointness_invariant` による。
 
 **`ADMRegions.v` 303〜308 行**
 
 ```coq
-Theorem K_ADMPermFaithful : forall s r e h a p,
-  reachableR (s, r) -> adm r e a ->
+Theorem reachable_adm_entry_permission_matches_pmp : forall s r e h a p,
+  region_reachable (s, r) -> adm r e a ->
   (MatchPerms s r h a p <-> p = MP (pmp s e h)).
 Proof.
-  intros s r e h a p H. apply ADMPermFaithful. exact (K1_reachable _ H).
+  intros s r e h a p H. apply adm_entry_permission_matches_pmp. exact (disjointness_invariant _ H).
 Qed.
 ```
 
-定理 `K_ADMPermFaithful`。補題 `ADMPermFaithful` と `K1_reachable` による。
+定理 `reachable_adm_entry_permission_matches_pmp`。補題 `adm_entry_permission_matches_pmp` と `disjointness_invariant` による。
 
 **`ADMRegions.v` 310〜317 行**
 
 ```coq
 (** The invariant of [ADM] holds in the extended model. *)
-Theorem reachableR_inv : forall s r,
-  reachableR (s, r) -> Inv Hart EID Data Meta Zero s.
+Theorem reachable_region_state_satisfies_adm_invariant : forall s r,
+  region_reachable (s, r) -> Inv Hart EID Data Meta Zero s.
 Proof.
   intros s r H. apply (inv_reachable Hart EID Data Meta hart_eq_dec eid_eq_dec
                          Zero WF s).
-  exact (reachableR_reachable _ H).
+  exact (region_reachable_projects_to_adm_reachable _ H).
 Qed.
 ```
 
-定理 `reachableR_inv` は、領域つきのモデルで到達可能な組の状態が、`ADM.v` の不変条件 `Inv` を満たすことを述べる。`reachableR_reachable`（2.6節）で `ADM.v` の到達可能性に移し、`inv_reachable` を使う。`ADM.v` の定義にパラメータを明示して渡している（1.18節）。
+定理 `reachable_region_state_satisfies_adm_invariant` は、領域つきのモデルで到達可能な組の状態が、`ADM.v` の不変条件 `Inv` を満たすことを述べる。`region_reachable_projects_to_adm_reachable`（2.6節）で `ADM.v` の到達可能性に移し、`inv_reachable` を使う。`ADM.v` の定義にパラメータを明示して渡している（1.18節）。
 
 まとめると、到達可能なすべての組について次が成り立つ。
 
 | 定理 | 内容 |
 |---|---|
-| `reachableR_inv` | `ADM.v` の不変条件（したがって L1〜L10、E1） |
-| `K1_RegionsDisjoint_holds` | 保護領域は、互いにも SM とも重ならない（K1） |
-| `K_RegionsFollowLifecycle_holds` | 領域があるのは、エンクレーブが存在する間だけ |
-| `K2_SMNotShadowed` | SM の領域には、エンクレーブ用のエントリがマッチしない（K2） |
-| `K_EPMIsolated` | EPM のアドレスにマッチするのは、そのエンクレーブの EPM のエントリだけ |
-| `K_ADMPermFaithful` | ADM のアドレスに適用される権限は `pmp s e h` |
+| `reachable_region_state_satisfies_adm_invariant` | `ADM.v` の不変条件（したがって L1〜L10、E1） |
+| `reachable_regions_disjoint` | 保護領域は、互いにも SM とも重ならない（K1） |
+| `reachable_regions_empty_iff_invalid` | 領域があるのは、エンクレーブが存在する間だけ |
+| `reachable_sm_excludes_enclave_entries` | SM の領域には、エンクレーブ用のエントリがマッチしない（K2） |
+| `reachable_epm_entry_permission_unique` | EPM のアドレスにマッチするのは、そのエンクレーブの EPM のエントリだけ |
+| `reachable_adm_entry_permission_matches_pmp` | ADM のアドレスに適用される権限は `pmp s e h` |
 
 ### 2.14 セクションの終わり
 
@@ -3013,11 +3102,11 @@ End Regions.
 **`Assumptions.v` 1〜2 行**
 
 ```coq
-(** No theorem of [ADM] and [ADMRegions] depends on an axiom: each command
-    below must report "Closed under the global context". *)
+(** Check the global axioms of the theorems listed below. Each command
+    should report "Closed under the global context". *)
 ```
 
-コメントは、`ADM.v` と `ADMRegions.v` のどの定理も公理に依存しないこと、つまり下の各コマンドが `Closed under the global context` と表示するはずであることを述べる。
+列挙した各定理について、期待する出力は `Closed under the global context` である。
 
 **`Assumptions.v` 4 行**
 
@@ -3031,31 +3120,31 @@ From ADMVerif Require Import ADM ADMRegions.
 
 ```coq
 Print Assumptions inv_reachable.
-Print Assumptions L1_RunnerConsistent.
-Print Assumptions L2_InitialProtection.
-Print Assumptions L3_NoAccessDuringValidation.
-Print Assumptions L4_ExclusiveWhileRunning.
-Print Assumptions L5_OnlyExplicitGrant.
-Print Assumptions L6_NoGrantWithoutShare.
-Print Assumptions L7_ZeroedBeforeRelease.
-Print Assumptions L8_PendingValidation.
-Print Assumptions L9_FreshMetadata.
-Print Assumptions L10_ContentsPreserved.
-Print Assumptions E1_Confidentiality.
-Print Assumptions E1_RevokedBeforeEnter.
-Print Assumptions E2_Integrity.
+Print Assumptions context_identifies_running_enclave_and_runner.
+Print Assumptions no_pmp_access_when_fresh.
+Print Assumptions no_pmp_access_during_validation.
+Print Assumptions exclusive_pmp_access_while_executing.
+Print Assumptions nonowner_permission_bounded_by_share.
+Print Assumptions no_access_after_interrupt_or_exit.
+Print Assumptions zeroed_contents_without_write_share.
+Print Assumptions write_share_pending_entry.
+Print Assumptions write_share_metadata_matches_source.
+Print Assumptions contents_match_stop_snapshot.
+Print Assumptions adm_confidentiality.
+Print Assumptions no_pmp_access_before_entry.
+Print Assumptions entry_contents_preserved_or_validated.
 ```
 
 **`Assumptions.v` 21〜27 行**
 
 ```coq
-Print Assumptions step_cases.
-Print Assumptions reachableR_inv.
-Print Assumptions K1_RegionsDisjoint_holds.
-Print Assumptions K_RegionsFollowLifecycle_holds.
-Print Assumptions K2_SMNotShadowed.
-Print Assumptions K_EPMIsolated.
-Print Assumptions K_ADMPermFaithful.
+Print Assumptions step_cases_by_enclave_lifecycle.
+Print Assumptions reachable_region_state_satisfies_adm_invariant.
+Print Assumptions reachable_regions_disjoint.
+Print Assumptions reachable_regions_empty_iff_invalid.
+Print Assumptions reachable_sm_excludes_enclave_entries.
+Print Assumptions reachable_epm_entry_permission_unique.
+Print Assumptions reachable_adm_entry_permission_matches_pmp.
 ```
 
 `Print Assumptions 定理名.` は、その定理の証明が依存している公理（証明なしで置いた仮定）をすべて表示する。直接使う補題だけでなく、その補題が使う補題もたどる。1つもなければ、次のように表示する。
@@ -3070,8 +3159,8 @@ Closed under the global context
 |---|---|---|
 | 6 | `ADM.v` | `inv_reachable` |
 | 7〜16 | `ADM.v` | L1〜L10 |
-| 17〜19 | `ADM.v` | `E1_Confidentiality`、`E1_RevokedBeforeEnter`、`E2_Integrity` |
-| 21、22 | `ADMRegions.v` | `step_cases`、`reachableR_inv` |
+| 17〜19 | `ADM.v` | `adm_confidentiality`、`no_pmp_access_before_entry`、`entry_contents_preserved_or_validated` |
+| 21、22 | `ADMRegions.v` | `step_cases_by_enclave_lifecycle`、`reachable_region_state_satisfies_adm_invariant` |
 | 23〜27 | `ADMRegions.v` | K1、K2 と、K1 から導く3つの定理 |
 
 `make prove` は、このファイルの出力を `rocq/.assumptions.log` に保存し、`Closed under the global context` の行数が `Print Assumptions` の行数（21）と等しいことを確かめる。1つでも公理に依存する定理があれば、`make prove` は失敗する。
@@ -3172,38 +3261,38 @@ Closed under the global context
 
 | 名前 | 種類 | 行 | 節 |
 |---|---|---|---|
-| `Hart`、`EID`、`Data`、`Meta`、`hart_eq_dec`、`eid_eq_dec`、`Zero`、`WF` | パラメータ | 27〜35 | 1.2 |
-| `EState`、`Share`、`Perm`、`Phase`、`StopKind`、`Ctx` | 型 | 38〜51 | 1.3 |
-| `St`、`mkSt` と 11 個のフィールド | 型 | 53〜66 | 1.4 |
-| `updE`、`updH` | 関数 | 69〜72 | 1.5 |
-| `HostPerm`、`PermLeq`、`WFo`、`kind_of` | 関数、述語 | 75〜98 | 1.5 |
-| `init` | 状態 | 101 | 1.6 |
-| `do_create` 〜 `do_adv_write`（12 個） | 関数 | 111〜186 | 1.7 |
-| `Adversarial` | 述語 | 189 | 1.8 |
-| `step`、`S_Create` 〜 `S_AdvWrite`（15 個） | 関係と規則 | 197〜246 | 1.9 |
-| `reachable`、`R_init`、`R_step` | 述語と規則 | 249〜251 | 1.10 |
-| `KeepKind` | 述語 | 260 | 1.11 |
-| `Inv`、`i_l1a` 〜 `i_l10`（13 個） | 述語と条件 | 263〜300 | 1.11 |
-| `pose_new`、`inst`、`leaf`、`fwd`、`cases`、`unfold_all`、`fin`、`crush` | タクティク | 305〜388 | 1.12 |
-| `inv_init` | 補題 | 392 | 1.13 |
-| `L1a` 〜 `L10`（13 個） | タクティク | 408〜420 | 1.14 |
-| `p_l1a` 〜 `p_l10`（13 個） | 補題 | 422〜476 | 1.14 |
-| `inv_step` | 補題 | 478 | 1.14 |
-| `inv_reachable` | 定理 | 487 | 1.15 |
-| `L1_RunnerConsistent` | 定理（L1） | 505 | 1.16 |
-| `L2_InitialProtection` | 定理（L2） | 514 | 1.16 |
-| `L3_NoAccessDuringValidation` | 定理（L3） | 519 | 1.16 |
-| `L4_ExclusiveWhileRunning` | 定理（L4） | 526 | 1.16 |
-| `L5_OnlyExplicitGrant` | 定理（L5） | 538 | 1.16 |
-| `L6_NoGrantWithoutShare` | 定理（L6） | 549 | 1.16 |
-| `L7_ZeroedBeforeRelease` | 定理（L7） | 556 | 1.16 |
-| `L8_PendingValidation` | 定理（L8） | 563 | 1.16 |
-| `L9_FreshMetadata` | 定理（L9） | 574 | 1.16 |
-| `L10_ContentsPreserved` | 定理（L10） | 580 | 1.16 |
-| `E1_Confidentiality` | 定理（E1） | 588 | 1.16 |
-| `enter_from_validation` | 補題 | 622 | 1.17 |
-| `E1_RevokedBeforeEnter` | 定理（E1、進入時） | 639 | 1.17 |
-| `E2_Integrity` | 定理（E2） | 657 | 1.17 |
+| `Hart`、`EID`、`Data`、`Meta`、`hart_eq_dec`、`eid_eq_dec`、`Zero`、`WF` | パラメータ | 25〜33 | 1.2 |
+| `EState`、`Share`、`Perm`、`Phase`、`StopKind`、`Ctx` | 型 | 36〜49 | 1.3 |
+| `St`、`mkSt` と 11 個のフィールド | 型 | 51〜64 | 1.4 |
+| `updE`、`updH` | 関数 | 67〜70 | 1.5 |
+| `HostPerm`、`PermLeq`、`WFo`、`kind_of` | 関数、述語 | 73〜96 | 1.5 |
+| `init` | 状態 | 99 | 1.6 |
+| `do_create` 〜 `do_adv_write`（12 個） | 関数 | 109〜184 | 1.7 |
+| `Adversarial` | 述語 | 187 | 1.8 |
+| `step`、`S_Create` 〜 `S_AdvWrite`（15 個） | 関係と規則 | 195〜244 | 1.9 |
+| `reachable`、`R_init`、`R_step` | 述語と規則 | 247〜249 | 1.10 |
+| `stop_without_write_grant` | 述語 | 258 | 1.11 |
+| `Inv`、`inv_context_identifies_runner` 〜 `inv_contents_match_stop_snapshot`（13 個） | 述語と条件 | 261〜309 | 1.11 |
+| `pose_new`、`inst`、`leaf`、`fwd`、`cases`、`unfold_all`、`fin`、`crush` | タクティク | 314〜397 | 1.12 |
+| `inv_init` | 補題 | 401 | 1.13 |
+| `use_invariant` | タクティク | 416〜417 | 1.14 |
+| `step_preserves_context_identifies_runner` 〜 `step_preserves_contents_match_stop_snapshot`（13 個） | 補題 | 419〜555 | 1.14 |
+| `inv_step` | 補題 | 557 | 1.14 |
+| `inv_reachable` | 定理 | 578 | 1.15 |
+| `context_identifies_running_enclave_and_runner` | 定理（L1） | 596 | 1.16 |
+| `no_pmp_access_when_fresh` | 定理（L2） | 605 | 1.16 |
+| `no_pmp_access_during_validation` | 定理（L3） | 610 | 1.16 |
+| `exclusive_pmp_access_while_executing` | 定理（L4） | 616 | 1.16 |
+| `nonowner_permission_bounded_by_share` | 定理（L5） | 628 | 1.16 |
+| `no_access_after_interrupt_or_exit` | 定理（L6） | 639 | 1.16 |
+| `zeroed_contents_without_write_share` | 定理（L7） | 646 | 1.16 |
+| `write_share_pending_entry` | 定理（L8） | 653 | 1.16 |
+| `write_share_metadata_matches_source` | 定理（L9） | 664 | 1.16 |
+| `contents_match_stop_snapshot` | 定理（L10） | 670 | 1.16 |
+| `adm_confidentiality` | 定理（E1） | 678 | 1.16 |
+| `enter_from_validation` | 補題 | 713 | 1.17 |
+| `no_pmp_access_before_entry` | 定理（E1、進入時） | 732 | 1.17 |
+| `entry_contents_preserved_or_validated` | 定理（E2） | 751 | 1.17 |
 
 ### `ADMRegions.v`
 
@@ -3211,20 +3300,20 @@ Closed under the global context
 |---|---|---|---|
 | `Addr`、`SMRegion` | パラメータ | 36〜42 | 2.2 |
 | `Region`、`Empty`、`Disjoint`、`Union` | 型、述語、関数 | 62〜65 | 2.4 |
-| `Rg`、`mkRg`、`epm`、`adm` | 型 | 67〜70 | 2.4 |
-| `Prot`、`setR`、`emptyR` | 関数 | 73〜80 | 2.4 |
+| `RegionLayout`、`mkRegionLayout`、`epm`、`adm` | 型 | 67〜70 | 2.4 |
+| `protected_region`、`set_enclave_regions`、`empty_region` | 関数 | 73〜80 | 2.4 |
 | `NoOverlap` | 述語 | 84 | 2.4 |
-| `stepR`、`SR_Create`、`SR_DestroyFree`、`SR_Other` | 関係と規則 | 95〜106 | 2.5 |
-| `reachableR`、`RR_init`、`RR_step` | 述語と規則 | 109〜111 | 2.5 |
-| `stepR_step`、`reachableR_reachable` | 補題 | 114、122 | 2.6 |
-| `step_cases` | 補題 | 135 | 2.7 |
-| `K1_RegionsDisjoint`、`K_RegionsFollowLifecycle` | 述語 | 165、170 | 2.8 |
-| `K1_reachable` | 補題 | 176 | 2.9 |
-| `lifecycle_reachable` | 補題 | 198 | 2.10 |
+| `region_step`、`RegionCreate`、`RegionRelease`、`RegionLayoutUnchanged` | 関係と規則 | 95〜106 | 2.5 |
+| `region_reachable`、`RegionReachableInit`、`RegionReachableStep` | 述語と規則 | 109〜111 | 2.5 |
+| `region_step_projects_to_adm_step`、`region_reachable_projects_to_adm_reachable` | 補題 | 114、122 | 2.6 |
+| `step_cases_by_enclave_lifecycle` | 補題 | 135 | 2.7 |
+| `regions_disjoint`、`regions_empty_iff_invalid` | 述語 | 165、170 | 2.8 |
+| `disjointness_invariant` | 補題 | 176 | 2.9 |
+| `region_lifecycle_invariant` | 補題 | 198 | 2.10 |
 | `MPerm`、`EpmPerm`、`MatchPerms` | 型、関数、述語 | 217〜231 | 2.11 |
-| `SMNotShadowed`、`EPMIsolated`、`ADMPermFaithful` | 補題 | 242、250、265 | 2.12 |
-| `K1_RegionsDisjoint_holds` | 定理（K1） | 283 | 2.13 |
-| `K_RegionsFollowLifecycle_holds` | 定理 | 287 | 2.13 |
-| `K2_SMNotShadowed` | 定理（K2） | 291 | 2.13 |
-| `K_EPMIsolated`、`K_ADMPermFaithful` | 定理 | 297、303 | 2.13 |
-| `reachableR_inv` | 定理 | 311 | 2.13 |
+| `no_enclave_entry_matches_sm`、`epm_entry_permission_unique`、`adm_entry_permission_matches_pmp` | 補題 | 242、250、265 | 2.12 |
+| `reachable_regions_disjoint` | 定理（K1） | 283 | 2.13 |
+| `reachable_regions_empty_iff_invalid` | 定理 | 287 | 2.13 |
+| `reachable_sm_excludes_enclave_entries` | 定理（K2） | 291 | 2.13 |
+| `reachable_epm_entry_permission_unique`、`reachable_adm_entry_permission_matches_pmp` | 定理 | 297、303 | 2.13 |
+| `reachable_region_state_satisfies_adm_invariant` | 定理 | 311 | 2.13 |

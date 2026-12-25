@@ -619,11 +619,11 @@ RULES = [
 RULE = {r.name: r for r in RULES}
 # the transitions of ADMRegions.v
 RRULES = [
-    Rule('SR_Create', True, RULE['Create'].guards + [Not(Empty(RE)), Not(Empty(RA))],
+    Rule('RegionCreate', True, RULE['Create'].guards + [Not(Empty(RE)), Not(Empty(RA))],
          dict(RULE['Create'].upd, epm=E(RE), adm=E(RA)), schemas=['NoOverlap']),
-    Rule('SR_DestroyFree', False, RULE['DestroyFree'].guards,
+    Rule('RegionRelease', False, RULE['DestroyFree'].guards,
          dict(RULE['DestroyFree'].upd, epm=E(EMPTY), adm=E(EMPTY))),
-    Rule('SR_Other', False, [], {f: ANY for f in FIELDS[:-2]}, has_e=False, schemas=['SameInvalid']),
+    Rule('RegionLayoutUnchanged', False, [], {f: ANY for f in FIELDS[:-2]}, has_e=False, schemas=['SameInvalid']),
 ]
 INIT = dict(st=INVALID, sh=sNONE, mt=botM, ph=IDLE, rn=botH, cx=Host, pm=pNONE, mm=ZERO,
             ls=knone, sm=botM, sn=ZERO, epm=EMPTY, adm=EMPTY)
@@ -806,8 +806,8 @@ def _exh(t):
 
 # the step properties of ADM.v: name, clauses used, variables, statement, case analyses
 STEP = [
-    ('E1_RevokedBeforeEnter', 'L3', [X], [Y], _enter(All(Z, 'H', eq(S.pm(X, Z), pNONE)))),
-    ('E2_Integrity', 'L1a L1b L8b L9 L10', [X], [Y],
+    ('no_pmp_access_before_entry', 'L3', [X], [Y], _enter(All(Z, 'H', eq(S.pm(X, Z), pNONE)))),
+    ('entry_contents_preserved_or_validated', 'L1a L1b L8b L9 L10', [X], [Y],
      _enter(And(eq(S_.mm(X), S.mm(X)),
                 Or(And(Keep(S.ls(X)), eq(S.mm(X), S.sn(X))), WF(S.mm(X), S.sm(X))))),
      [_exh(S.ls(X))]),
@@ -827,16 +827,16 @@ _L5 = Imp(neq(S.cx(H0), Enc(E0)), Imp(neq(S.st(E0), INVALID), P('leq', PE, F('hp
 # the state properties of ADM.v that have a proof script of their own:
 # name, clauses used, hart variables, statement, case analyses
 STATE = [
-    ('L1_RunnerConsistent', 'L1a L1b', [H0],
+    ('context_identifies_running_enclave_and_runner', 'L1a L1b', [H0],
      Imp(Or(eq(S.cx(H0), Enc(E0)), eq(S.cx(H0), Sm(E0))), And(eq(S.st(E0), RUNNING), eq(S.rn(E0), Some(H0)))),
      {}),
-    ('L4_ExclusiveWhileRunning', 'L4', [H0],
+    ('exclusive_pmp_access_while_executing', 'L4', [H0],
      Imp(eq(S.cx(H0), Enc(E0)), And(eq(S.pm(E0, H0), pRW),
                                     All(HB, 'H', Imp(neq(HB, H0), eq(S.pm(E0, HB), pNONE))))), {}),
-    ('L5_OnlyExplicitGrant', 'L5', [H0], _L5, _PERM),
-    ('L8_PendingValidation', 'L8b', [],
+    ('nonowner_permission_bounded_by_share', 'L5', [H0], _L5, _PERM),
+    ('write_share_pending_entry', 'L8b', [],
      Imp(_pend(S, E0), Imp(Not(Keep(S.ls(E0))), eq(SE, sRW))), dict(axioms=[_exh(S.ls(E0))])),
-    ('E1_Confidentiality', 'L4 L5 L6 L7', [H0],
+    ('adm_confidentiality', 'L4 L5 L6 L7', [H0],
      And(_L5,
          Imp(eq(S.cx(H0), Enc(E0)), All(HB, 'H', Imp(neq(HB, H0), eq(S.pm(E0, HB), pNONE)))),
          Imp(eq(S.st(E0), STOPPED), Imp(Or(eq(S.ls(E0), invol), eq(S.ls(E0), exit)),
@@ -845,9 +845,9 @@ STATE = [
      _PERM),
 ]
 # theorems that are clauses of the invariant themselves
-DIRECT = [('L2_InitialProtection', 'l2'), ('L3_NoAccessDuringValidation', 'l3'),
-          ('L6_NoGrantWithoutShare', 'l6'), ('L7_ZeroedBeforeRelease', 'l7'),
-          ('L9_FreshMetadata', 'l9'), ('L10_ContentsPreserved', 'l10')]
+DIRECT = [('no_pmp_access_when_fresh', 'l2'), ('no_pmp_access_during_validation', 'l3'),
+          ('no_access_after_interrupt_or_exit', 'l6'), ('zeroed_contents_without_write_share', 'l7'),
+          ('write_share_metadata_matches_source', 'l9'), ('contents_match_stop_snapshot', 'l10')]
 
 
 def state_properties():
@@ -858,8 +858,8 @@ def state_properties():
     return out
 
 
-def step_cases():
-    """step_cases of ADMRegions.v: the steps other than Create and
+def step_cases_by_enclave_lifecycle():
+    """step_cases_by_enclave_lifecycle of ADMRegions.v: the steps other than Create and
     DestroyFree keep the set of existing enclaves."""
     goal = And(Imp(eq(S.st(X), INVALID), eq(S_.st(X), INVALID)),
                Imp(eq(S_.st(X), INVALID), eq(S.st(X), INVALID)))
@@ -892,15 +892,15 @@ def unprime(f):
 
 
 def regions():
-    """K1_reachable and lifecycle_reachable: the initial pair and the three
-    transitions of stepR."""
+    """disjointness_invariant and region_lifecycle_invariant: the initial pair and the three
+    transitions of region_step."""
     out = []
-    for title, goals, facts, av in [('K1_reachable', C1_GOALS, ['K1', 'empty'], [AV]),
-                                    ('lifecycle_reachable', LIFE_GOALS, ['IH', 'empty'], [])]:
+    for title, goals, facts, av in [('disjointness_invariant', C1_GOALS, ['K1', 'empty'], [AV]),
+                                    ('region_lifecycle_invariant', LIFE_GOALS, ['IH', 'empty'], [])]:
         for i, (ev, goal) in enumerate(goals):
             _id[0] = 0
             g0 = unprime(goal)
-            out.append((title, i, 'RR_init', solve(setup(None, ev, [], ['empty'], g0, avars=av, init=True), g0)))
+            out.append((title, i, 'RegionReachableInit', solve(setup(None, ev, [], ['empty'], g0, avars=av, init=True), g0)))
             for rule in RRULES:
                 _id[0] = 0
                 out.append((title, i, rule.name, solve(setup(rule, ev, [], facts, goal, avars=av), goal)))
@@ -914,10 +914,10 @@ def match_perms(h, a, p):
 
 MATCH = match_perms(H0, AV, PV)
 DERIVED = [
-    ('SMNotShadowed', Imp(P('SMR', AV), Not(MATCH))),
-    ('EPMIsolated', Imp(In(AV, S.epm(E0)), And(Imp(MATCH, eq(PV, F('EP', H0, E0))),
+    ('no_enclave_entry_matches_sm', Imp(P('SMR', AV), Not(MATCH))),
+    ('epm_entry_permission_unique', Imp(In(AV, S.epm(E0)), And(Imp(MATCH, eq(PV, F('EP', H0, E0))),
                                                Imp(eq(PV, F('EP', H0, E0)), MATCH)))),
-    ('ADMPermFaithful', Imp(In(AV, S.adm(E0)), And(Imp(MATCH, eq(PV, F('MPc', S.pm(E0, H0)))),
+    ('adm_entry_permission_matches_pmp', Imp(In(AV, S.adm(E0)), And(Imp(MATCH, eq(PV, F('MPc', S.pm(E0, H0)))),
                                                    Imp(eq(PV, F('MPc', S.pm(E0, H0))), MATCH)))),
 ]
 
@@ -1248,7 +1248,7 @@ def main_typ():
     prev = {}
     for name, rn, p, frame in res:
         if rn == 'Create':
-            pr('== %s (`p_%s`)' % (name, name.lower()))
+            pr('== %s (`step_preserves_%s`)' % (name, CLAUSE_FIELDS[name].removeprefix('inv_')))
             pr('#t([フレーム：], [Frame: ])%s' % ', '.join(r for n, r, _, fr in res if n == name and fr))
         if frame:
             continue
@@ -1275,12 +1275,12 @@ def main_typ():
     pr(')')
 
     n = (len(initial()) + len(res) + len(step_properties()) + len(STATE)
-         + len(step_cases()) + len(regions()) + len(DERIVED))
+         + len(step_cases_by_enclave_lifecycle()) + len(regions()) + len(DERIVED))
     fr = sum(1 for r in res if r[3])
     pr('#let counts = (clauses: %d, rules: %d, pairs: %d, frames: %d, shown: %d, steps: %d, figures: %d)'
        % (len(CLAUSES), len(RULES), len(res), fr, len(res) - fr, len(STEP), n))
     pr('#let stepcases = [')
-    for rn, p in step_cases():
+    for rn, p in step_cases_by_enclave_lifecycle():
         pr('=== %s\n%s' % (rn, figure(p)))
     pr(']')
 
@@ -1304,7 +1304,7 @@ def main_typ():
 RC = {'sNONE': 'SH_NONE', 'sRONLY': 'SH_RONLY', 'sRW': 'SH_RW', 'pNONE': 'P_NONE', 'pR': 'P_R', 'pRW': 'P_RW',
       'botH': 'None', 'botM': 'None', 'tt': 'true', 'ff': 'false', 'knone': 'K_none',
       'sharenone': 'K_share_none', 'sharero': 'K_share_ro', 'sharerw': 'K_share_rw', 'invol': 'K_invol',
-      'exit': 'K_exit', 'EMPTY': 'emptyR'}
+      'exit': 'K_exit', 'EMPTY': 'empty_region'}
 RF = {'st': 'state', 'sh': 'share', 'mt': 'meta', 'ph': 'phase', 'rn': 'runner', 'cx': 'ctx', 'pm': 'pmp',
       'mm': 'mem', 'ls': 'lastStop', 'sm': 'sentMeta', 'sn': 'snap'}
 RV = {'s': 'sh', 'zero': 'Zero'}
@@ -1340,7 +1340,7 @@ Ltac cases :=
   repeat match goal with
   | |- context [eid_eq_dec ?a ?b] => destruct (eid_eq_dec a b); try subst
   end.
-''' + LTAC.replace('UNFOLD', 'unfold ADM.do_create, ADM.do_destroy_free, ADM.updE, setR, emptyR in *; cbn in *') \
+''' + LTAC.replace('UNFOLD', 'unfold ADM.do_create, ADM.do_destroy_free, ADM.updE, set_enclave_regions, empty_region in *; cbn in *') \
           .replace('repeat match goal with Q : share _ _ = _ |- _ => rewrite Q end;\n  ', '') \
           .replace(' | (unfold Adversarial in *; assumption)', '').replace(' | (unfold Adversarial in *; eassumption)', '')
 
@@ -1549,8 +1549,26 @@ def closed(rq, vs, goal):
     return rq.f(goal) if not vs else '(forall %s, %s)' % (' '.join(rq.t(v) for v in vs), rq.f(goal))
 
 
+# Field names in ADM.Inv, indexed by the short labels used in figures.
+CLAUSE_FIELDS = {
+    "L1a": "inv_context_identifies_runner",
+    "L1b": "inv_runner_phase_and_context",
+    "L2": "inv_no_pmp_access_when_fresh",
+    "L3": "inv_no_pmp_access_during_validation",
+    "L4": "inv_exclusive_pmp_access_while_executing",
+    "L5": "inv_nonowner_access_requires_share",
+    "L6": "inv_no_access_after_interrupt_or_exit",
+    "L7": "inv_zeroed_contents_without_write_share",
+    "L8a": "inv_fresh_has_no_previous_stop",
+    "L8b": "inv_write_share_pending_entry",
+    "L8c": "inv_nonwritable_stop_excludes_write_share",
+    "L9": "inv_write_share_metadata_matches_source",
+    "L10": "inv_contents_match_stop_snapshot",
+}
+
+
 def inv_clause(hi):
-    return {c[0]: (lambda n: lambda j, a: '(i_%s s %s %s)' % (n.lower(), hi, ' '.join(a)))(c[0]) for c in CLAUSES}
+    return {c[0]: (lambda n: lambda j, a: '(%s s %s %s)' % (CLAUSE_FIELDS[n], hi, ' '.join(a)))(c[0]) for c in CLAUSES}
 
 
 def case_lemma(prefix, name, rule, vs, goal, p, cl, hyps='(s : St) (HI : Inv s)'):
@@ -1616,14 +1634,14 @@ def rocq_adm(src):
                    % (name, stm[name], name, name))
         names.append('figc_' + name)
     for name, k in DIRECT:
-        out.append('Lemma figc_%s : %s\nProof. exact (i_%s s (fig_inv_reachable s R)). Qed.\n' % (name, stm[name], k))
+        out.append('Lemma figc_%s : %s\nProof. exact (%s s (fig_inv_reachable s R)). Qed.\n' % (name, stm[name], CLAUSE_FIELDS[k.upper()]))
         names.append('figc_' + name)
     out.append('End FigState.\n')
-    # step_cases of ADMRegions.v
+    # step_cases_by_enclave_lifecycle of ADMRegions.v
     goal = And(Imp(eq(S.st(X), INVALID), eq(S_.st(X), INVALID)), Imp(eq(S_.st(X), INVALID), eq(S.st(X), INVALID)))
     cl = inv_clause('(fig_inv_reachable s R)')
-    for rn, p in step_cases():
-        out.append(case_lemma('figk', 'step_cases', RULE[rn], [X], goal, p, cl, '(s : St) (R : reachable s)'))
+    for rn, p in step_cases_by_enclave_lifecycle():
+        out.append(case_lemma('figk', 'step_cases_by_enclave_lifecycle', RULE[rn], [X], goal, p, cl, '(s : St) (R : reachable s)'))
     out.append('End ADM.\n')
     for n in ['fig_inv_reachable'] + ['figc_' + n for n, *_ in STEP] + names:
         out.append('Print Assumptions %s.' % n)
@@ -1634,55 +1652,55 @@ def rocq_adm(src):
 def rocq_regions(src):
     out = [LTAC_REG]
     hyp = {
-        'SR_Create': '(NO : NoOverlap r e Re Ra)',
-        'SR_DestroyFree': '',
-        'SR_Other': "(Hi : forall e, state s e = INVALID <-> state s' e = INVALID)",
+        'RegionCreate': '(NO : NoOverlap r e Re Ra)',
+        'RegionRelease': '',
+        'RegionLayoutUnchanged': "(Hi : forall e, state s e = INVALID <-> state s' e = INVALID)",
     }
     cl = {
-        'K1': lambda j, a: ['(proj1 (proj1 K1 %s) %s)' % (a[0], a[2]), '(proj2 (proj1 K1 %s) %s)' % (a[0], a[2]),
-                            '(fun n => proj2 K1 %s %s n %s)' % (a[0], a[1], a[2])][j],
+        'K1': lambda j, a: ['(proj1 (proj1 Hdisjoint %s) %s)' % (a[0], a[2]), '(proj2 (proj1 Hdisjoint %s) %s)' % (a[0], a[2]),
+                            '(fun n => proj2 Hdisjoint %s %s n %s)' % (a[0], a[1], a[2])][j],
         'IH': lambda j, a: '(proj%d (IH %s))' % (j + 1, a[0]),
         'NoOverlap': lambda j, a: ['(proj1 NO %s)' % a[1], '(proj1 (proj2 NO) %s)' % a[1],
                                    '(fun n => proj2 (proj2 NO) %s n %s)' % (a[0], a[1])][j],
         'SameInvalid': lambda j, a: '(proj%d (Hi %s))' % (j + 1, a[0]),
     }
-    ih = {'K1_reachable': '(K1 : K1_RegionsDisjoint r)',
-          'lifecycle_reachable': '(IH : forall x, state s x = INVALID <-> (Empty (epm r x) /\\ Empty (adm r x)))'}
-    goals = {'K1_reachable': C1_GOALS, 'lifecycle_reachable': LIFE_GOALS}
+    ih = {'disjointness_invariant': '(Hdisjoint : regions_disjoint r)',
+          'region_lifecycle_invariant': '(IH : forall x, state s x = INVALID <-> (Empty (epm r x) /\\ Empty (adm r x)))'}
+    goals = {'disjointness_invariant': C1_GOALS, 'region_lifecycle_invariant': LIFE_GOALS}
     for title, i, rn, p in regions():
         ev, goal = goals[title][i]
-        vs = ev + ([AV] if title == 'K1_reachable' else [])
+        vs = ev + ([AV] if title == 'disjointness_invariant' else [])
         name = 'fig_%s_%d_%s' % (title, i + 1, rn)
-        if rn == 'RR_init':
-            rq = Rq({}, s='init', r='(mkRg (fun _ => emptyR) (fun _ => emptyR))')
+        if rn == 'RegionReachableInit':
+            rq = Rq({}, s='init', r='(mkRegionLayout (fun _ => empty_region) (fun _ => empty_region))')
             g0 = unprime(goal)
             out.append(rq.lemma(name, '', closed(rq, vs, g0), ' '.join(rq.t(v) for v in vs), p))
             continue
         rule = next(r for r in RRULES if r.name == rn)
-        post = {'SR_Create': ('(h : Hart) (e : EID) (d : Data) (m0 : Meta) (Re Ra : Region)',
-                              'do_create s e d m0', 'setR r e Re Ra'),
-                'SR_DestroyFree': ('(e : EID)', 'do_destroy_free s e', 'setR r e emptyR emptyR'),
-                'SR_Other': ("(s' : St)", "s'", 'r')}[rn]
+        post = {'RegionCreate': ('(h : Hart) (e : EID) (d : Data) (m0 : Meta) (Re Ra : Region)',
+                              'do_create s e d m0', 'set_enclave_regions r e Re Ra'),
+                'RegionRelease': ('(e : EID)', 'do_destroy_free s e', 'set_enclave_regions r e empty_region empty_region'),
+                'RegionLayoutUnchanged': ("(s' : St)", "s'", 'r')}[rn]
         rq = Rq(cl, s1='(%s)' % post[1], r1='(%s)' % post[2])
         gs = ''.join(' (G%d : %s)' % (k, rq.f(g)) for k, g in enumerate(rule.guards))
         stmt = closed(rq, vs, goal)
         pre = []
-        if rn != 'SR_Other':
+        if rn != 'RegionLayoutUnchanged':
             pre = ["set (s' := %s)." % post[1], "set (r' := %s)." % post[2]]
             rq.s1, rq.r1 = "s'", "r'"
         else:
             rq.s1, rq.r1 = "s'", 'r'
-        out.append(rq.lemma(name, '(s : St) (r : Rg) %s %s%s %s' % (post[0], ih[title], gs, hyp[rn]), stmt,
+        out.append(rq.lemma(name, '(s : St) (r : RegionLayout) %s %s%s %s' % (post[0], ih[title], gs, hyp[rn]), stmt,
                             ' '.join(rq.t(v) for v in vs), p, pre))
     i = src.index('Section Derived.')
     src = src[:i] + '\n'.join(out) + '\n' + src[i:]
     out = []
-    orig = {'SMNotShadowed': 'forall a h p, SMRegion a -> ~ MatchPerms s r h a p',
-            'EPMIsolated': 'forall e h a p, epm r e a -> (MatchPerms s r h a p <-> p = EpmPerm s h e)',
-            'ADMPermFaithful': 'forall e h a p, adm r e a -> (MatchPerms s r h a p <-> p = MP (pmp s e h))'}
+    orig = {'no_enclave_entry_matches_sm': 'forall a h p, SMRegion a -> ~ MatchPerms s r h a p',
+            'epm_entry_permission_unique': 'forall e h a p, epm r e a -> (MatchPerms s r h a p <-> p = EpmPerm s h e)',
+            'adm_entry_permission_matches_pmp': 'forall e h a p, adm r e a -> (MatchPerms s r h a p <-> p = MP (pmp s e h))'}
     for (name, goal), (_, p) in zip(DERIVED, derived()):
         rq = Rq(cl)
-        e = '' if name == 'SMNotShadowed' else 'e '
+        e = '' if name == 'no_enclave_entry_matches_sm' else 'e '
         out.append(rq.lemma('fig_' + name, '', '(forall %s(h : Hart) (a : Addr) (p : MPerm), %s)'
                             % (e and '(e : EID) ', rq.f(goal)), e + 'h a p', p))
         out.append('Lemma figc_%s : %s.\nProof.\n  intros %s; exact (fig_%s %sh a p).\nQed.\n'
@@ -1738,5 +1756,5 @@ if __name__ == '__main__':
     else:
         for name, rn, p in [r[:3] for r in preservation()] + step_properties():
             print(name, rn, '%d %s' % (p.size, ' '.join(sorted(used(p, set())))))
-        for r in initial() + state_properties() + step_cases() + regions() + derived():
+        for r in initial() + state_properties() + step_cases_by_enclave_lifecycle() + regions() + derived():
             print(*r[:-1], r[-1] and r[-1].size)

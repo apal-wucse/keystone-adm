@@ -200,7 +200,7 @@
       [pre], [`assumption`],
       [post], [#t([遷移後の状態の定義を展開し、`if` を前提で決める], [unfold the definition of the post-state and decide its `if` by the premises])],
       [init, def], [`reflexivity`],
-      [$K$], [`refine (i_k s HI x y _)`],
+      [L3], [`refine (inv_no_pmp_access_during_validation s HI x y _)`],
       [#t("遷移規則による場合分け（4節）", "case analysis on the transition rule (Section 4)")], [`destruct Hst`],
       [#t("帰納法（4節）", "induction (Section 4)")], [`induction`],
     )
@@ -227,12 +227,12 @@
 
     #tree(size: 9pt, inf(
       $Inv(sigma')$, [$and$I],
-      over($"L1a"(sigma')$, [`p_l1a`]), over($"L1b"(sigma')$, [`p_l1b`]), lf($dots.c$), over($"L10"(sigma')$, [`p_l10`]),
+      over($"L1a"(sigma')$, [L1a]), over($"L1b"(sigma')$, [L1b]), lf($dots.c$), over($"L10"(sigma')$, [L10]),
     ))
 
     #t(
-      [補題 `p_k` は、$sigma -> sigma'$ を与える遷移規則で場合分けする（`destruct Hst`）。$sigma scripts(->)_R sigma'$ は、$sigma'$ が規則 $R$ で $sigma$ から得られることである。],
-      [The lemma `p_k` analyses the transition rule that gives $sigma -> sigma'$ (`destruct Hst`). $sigma scripts(->)_R sigma'$ says that $sigma'$ is obtained from $sigma$ by rule $R$.],
+      [条件 $K$ の保存補題（2.3節の対応表）は、$sigma -> sigma'$ を与える遷移規則で場合分けする（`destruct Hst`）。$sigma scripts(->)_R sigma'$ は、$sigma'$ が規則 $R$ で $sigma$ から得られることである。],
+      [The preservation lemma for clause $K$ (see the mapping in Section 2.3) analyses the transition rule that gives $sigma -> sigma'$ (`destruct Hst`). $sigma scripts(->)_R sigma'$ says that $sigma'$ is obtained from $sigma$ by rule $R$.],
     )
 
     #tree(size: 9pt, inf(
@@ -285,26 +285,26 @@
     = #t("6. 状態の性質", "6. State properties")
 
     #t(
-      [$sigma in Reach$ とする。`inv_reachable` により $Inv(sigma)$ が成り立つので、規則 L1a, …, L10 が使える。L2、L3、L6、L7、L9、L10 の定理は $Inv$ の条件そのものである（Rocq では `exact (i_k s Hinv)`）。残りの定理の図を示す。],
-      [Let $sigma in Reach$. By `inv_reachable`, $Inv(sigma)$ holds, so the rules L1a, …, L10 are available. The theorems of L2, L3, L6, L7, L9 and L10 are clauses of $Inv$ themselves (in Rocq, `exact (i_k s Hinv)`). The figures of the other theorems follow.],
+      [$sigma in Reach$ とする。`inv_reachable` により $Inv(sigma)$ が成り立つので、規則 L1a, …, L10 が使える。L2、L3、L6、L7、L9、L10 の定理は $Inv$ の条件そのものである（たとえば L3 は `exact (inv_no_pmp_access_during_validation s Hinv)`）。残りの定理の図を示す。],
+      [Let $sigma in Reach$. By `inv_reachable`, $Inv(sigma)$ holds, so the rules L1a, …, L10 are available. The theorems of L2, L3, L6, L7, L9 and L10 are clauses of $Inv$ themselves (for L3, `exact (inv_no_pmp_access_during_validation s Hinv)`). The figures of the other theorems follow.],
     )
 
-    #fig("L1_RunnerConsistent", [], [])
-    #states.L1_RunnerConsistent
-    #fig("L4_ExclusiveWhileRunning", [], [])
-    #states.L4_ExclusiveWhileRunning
-    #fig("L5_OnlyExplicitGrant", [$pm(e, h)$ と $sh(e)$ の値で場合分けする。], [By cases on the values of $pm(e, h)$ and $sh(e)$.])
-    #states.L5_OnlyExplicitGrant
-    #fig("L8_PendingValidation", [$ls(e)$ の値で場合分けする。], [By cases on the value of $ls(e)$.])
-    #states.L8_PendingValidation
-    #fig("E1_Confidentiality", [4つの部分を、条件 L5、L4、L6、L7 から示す。], [The four parts follow from the clauses L5, L4, L6 and L7.])
-    #states.E1_Confidentiality
+    #fig("context_identifies_running_enclave_and_runner", [], [])
+    #states.context_identifies_running_enclave_and_runner
+    #fig("exclusive_pmp_access_while_executing", [], [])
+    #states.exclusive_pmp_access_while_executing
+    #fig("nonowner_permission_bounded_by_share", [$pm(e, h)$ と $sh(e)$ の値で場合分けする。], [By cases on the values of $pm(e, h)$ and $sh(e)$.])
+    #states.nonowner_permission_bounded_by_share
+    #fig("write_share_pending_entry", [$ls(e)$ の値で場合分けする。], [By cases on the value of $ls(e)$.])
+    #states.write_share_pending_entry
+    #fig("adm_confidentiality", [4つの部分を、条件 L5、L4、L6、L7 から示す。], [The four parts follow from the clauses L5, L4, L6 and L7.])
+    #states.adm_confidentiality
 
     = #t("7. 遷移の性質", "7. Step properties")
 
     #t(
-      [$sigma in Reach$ かつ $sigma -> sigma'$ とする。5節と同じく遷移規則で場合分けし、規則ごとに図を示す（#(counts.steps)定理 × #(counts.rules)規則）。どちらも、エンクレーブに入る遷移（$cx(h)$ が $Enc(e)$ になる遷移）についての定理である。そのような遷移は ValidatePass だけなので、他の規則の図は前提が矛盾する。`E2_Integrity` の ValidatePass の図は、$ls(e)$ の値で場合分けする。$Inv(sigma)$ は `inv_reachable` による。],
-      [Let $sigma in Reach$ and $sigma -> sigma'$. As in Section 5, the proof analyses the transition rule; there is one figure for each rule (#(counts.steps) theorems × #(counts.rules) rules). Both theorems are about the transition that enters the enclave (the one that makes $cx(h)$ equal to $Enc(e)$). Only ValidatePass is such a transition, so the premises are contradictory in the figures of the other rules. The figure of `E2_Integrity` for ValidatePass is by cases on the value of $ls(e)$. $Inv(sigma)$ is by `inv_reachable`.],
+      [$sigma in Reach$ かつ $sigma -> sigma'$ とする。5節と同じく遷移規則で場合分けし、規則ごとに図を示す（#(counts.steps)定理 × #(counts.rules)規則）。どちらも、エンクレーブに入る遷移（$cx(h)$ が $Enc(e)$ になる遷移）についての定理である。そのような遷移は ValidatePass だけなので、他の規則の図は前提が矛盾する。`entry_contents_preserved_or_validated` の ValidatePass の図は、$ls(e)$ の値で場合分けする。$Inv(sigma)$ は `inv_reachable` による。],
+      [Let $sigma in Reach$ and $sigma -> sigma'$. As in Section 5, the proof analyses the transition rule; there is one figure for each rule (#(counts.steps) theorems × #(counts.rules) rules). Both theorems are about the transition that enters the enclave (the one that makes $cx(h)$ equal to $Enc(e)$). Only ValidatePass is such a transition, so the premises are contradictory in the figures of the other rules. The figure of `entry_contents_preserved_or_validated` for ValidatePass is by cases on the value of $ls(e)$. $Inv(sigma)$ is by `inv_reachable`.],
     )
 
     #steps(t)
@@ -314,8 +314,8 @@
     == #t("8.1 設計モデルとの関係", "8.1 Relation to the design model")
 
     #t(
-      [`stepR_step`：$toR$ の各規則は $->$ の遷移を含む。SR_Create と SR_DestroyFree は前提が Create と DestroyFree の前提を含み、SR_Other は $sigma -> sigma'$ を前提にもつ。],
-      [`stepR_step`: each rule of $toR$ contains a transition of $->$. The premises of SR_Create and SR_DestroyFree contain those of Create and DestroyFree, and SR_Other has $sigma -> sigma'$ as a premise.],
+      [`region_step_projects_to_adm_step`：$toR$ の各規則は $->$ の遷移を含む。RegionCreate と RegionRelease は前提が Create と DestroyFree の前提を含み、RegionLayoutUnchanged は $sigma -> sigma'$ を前提にもつ。],
+      [`region_step_projects_to_adm_step`: each rule of $toR$ contains a transition of $->$. The premises of RegionCreate and RegionRelease contain those of Create and DestroyFree, and RegionLayoutUnchanged has $sigma -> sigma'$ as a premise.],
     )
 
     #tree(size: 9pt, inf(
@@ -327,8 +327,8 @@
     ))
 
     #t(
-      [`reachableR_reachable` と `reachableR_inv`：$ReachR$ の帰納法による。したがって4〜7節の結果は、拡張したモデルでも成り立つ。],
-      [`reachableR_reachable` and `reachableR_inv`: by induction on $ReachR$. Hence the results of Sections 4 to 7 hold in the extended model.],
+      [`region_reachable_projects_to_adm_reachable` と `reachable_region_state_satisfies_adm_invariant`：$ReachR$ の帰納法による。したがって4〜7節の結果は、拡張したモデルでも成り立つ。],
+      [`region_reachable_projects_to_adm_reachable` and `reachable_region_state_satisfies_adm_invariant`: by induction on $ReachR$. Hence the results of Sections 4 to 7 hold in the extended model.],
     )
 
     #tree(size: 9pt, inf(
@@ -337,46 +337,46 @@
       inf(
         $sigma' in Reach$, [`R_step`],
         lf($[sigma in Reach]^1$),
-        inf($sigma -> sigma'$, [`stepR_step`], lf($[(sigma, rho) toR (sigma', rho')]^2$)),
+        inf($sigma -> sigma'$, [`region_step_projects_to_adm_step`], lf($[(sigma, rho) toR (sigma', rho')]^2$)),
       ),
     ))
     #tree(size: 9pt, inf(
       $Inv(sigma)$, [`inv_reachable`],
-      inf($sigma in Reach$, [`reachableR_reachable`], lf($(sigma, rho) in ReachR$)),
+      inf($sigma in Reach$, [`region_reachable_projects_to_adm_reachable`], lf($(sigma, rho) in ReachR$)),
     ))
 
     #t(
-      [`step_cases`：到達可能な状態からの遷移は、Create、DestroyFree、または $st(x) = INVALID$ である $x$ の集合を変えない遷移のどれかである。Create と DestroyFree 以外の13規則について、$st(x) = INVALID <==> st'(x) = INVALID$ の図を示す。],
-      [`step_cases`: a step from a reachable state is a Create, a DestroyFree, or a step that keeps the set of $x$ with $st(x) = INVALID$. For the 13 rules other than Create and DestroyFree, the figures show $st(x) = INVALID <==> st'(x) = INVALID$.],
+      [`step_cases_by_enclave_lifecycle`：到達可能な状態からの遷移は、Create、DestroyFree、または $st(x) = INVALID$ である $x$ の集合を変えない遷移のどれかである。Create と DestroyFree 以外の13規則について、$st(x) = INVALID <==> st'(x) = INVALID$ の図を示す。],
+      [`step_cases_by_enclave_lifecycle`: a step from a reachable state is a Create, a DestroyFree, or a step that keeps the set of $x$ with $st(x) = INVALID$. For the 13 rules other than Create and DestroyFree, the figures show $st(x) = INVALID <==> st'(x) = INVALID$.],
     )
 
     #stepcases
 
-    == #t([8.2 K1（`K1_reachable`）], [8.2 K1 (`K1_reachable`)])
+    == #t([8.2 K1（`disjointness_invariant`）], [8.2 K1 (`disjointness_invariant`)])
 
     #t(
-      [$ReachR$ の帰納法による。初期の配置（RR_init）と $toR$ の3規則のそれぞれについて、K1 の3つの部分を示す。帰納法の仮定（$rho$ での K1）は規則 K1 として使う。SR_Create の前提（$R_e$ と $R_a$ が互いに、SM と、他のエンクレーブの領域と交わらない）は pre である。],
-      [By induction on $ReachR$. For the initial placement (RR_init) and each of the three rules of $toR$, the figures show the three parts of K1. The induction hypothesis (K1 for $rho$) is used as the rule K1. The premises of SR_Create ($R_e$ and $R_a$ meet neither each other, the SM, nor a region of another enclave) are pre.],
+      [$ReachR$ の帰納法による。初期の配置（RegionReachableInit）と $toR$ の3規則のそれぞれについて、K1 の3つの部分を示す。帰納法の仮定（$rho$ での K1）は規則 K1 として使う。RegionCreate の前提（$R_e$ と $R_a$ が互いに、SM と、他のエンクレーブの領域と交わらない）は pre である。],
+      [By induction on $ReachR$. For the initial placement (RegionReachableInit) and each of the three rules of $toR$, the figures show the three parts of K1. The induction hypothesis (K1 for $rho$) is used as the rule K1. The premises of RegionCreate ($R_e$ and $R_a$ meet neither each other, the SM, nor a region of another enclave) are pre.],
     )
 
-    #fig("K1_reachable", [(1) $epm'(x) inter adm'(x) = emptyset$], [(1) $epm'(x) inter adm'(x) = emptyset$])
-    #regions.K1_reachable_1
-    #fig("K1_reachable", [(2) $Prot'(x) inter SMR = emptyset$], [(2) $Prot'(x) inter SMR = emptyset$])
-    #regions.K1_reachable_2
-    #fig("K1_reachable", [(3) $x_1 != x_2 ==> Prot'(x_1) inter Prot'(x_2) = emptyset$], [(3) $x_1 != x_2 ==> Prot'(x_1) inter Prot'(x_2) = emptyset$])
-    #regions.K1_reachable_3
+    #fig("disjointness_invariant", [(1) $epm'(x) inter adm'(x) = emptyset$], [(1) $epm'(x) inter adm'(x) = emptyset$])
+    #regions.disjointness_invariant_1
+    #fig("disjointness_invariant", [(2) $Prot'(x) inter SMR = emptyset$], [(2) $Prot'(x) inter SMR = emptyset$])
+    #regions.disjointness_invariant_2
+    #fig("disjointness_invariant", [(3) $x_1 != x_2 ==> Prot'(x_1) inter Prot'(x_2) = emptyset$], [(3) $x_1 != x_2 ==> Prot'(x_1) inter Prot'(x_2) = emptyset$])
+    #regions.disjointness_invariant_3
 
-    == #t([8.3 領域とライフサイクル（`lifecycle_reachable`）], [8.3 Regions and the lifecycle (`lifecycle_reachable`)])
+    == #t([8.3 領域とライフサイクル（`region_lifecycle_invariant`）], [8.3 Regions and the lifecycle (`region_lifecycle_invariant`)])
 
     #t(
-      [同じ帰納法による。帰納法の仮定は規則 IH として使う。SR_Other の前提（`step_cases` の3つ目）と、SR_Create の $R_e != emptyset$, $R_a != emptyset$ は pre である。],
-      [By the same induction. The induction hypothesis is used as the rule IH. The premise of SR_Other (the third case of `step_cases`) and $R_e != emptyset$, $R_a != emptyset$ of SR_Create are pre.],
+      [同じ帰納法による。帰納法の仮定は規則 IH として使う。RegionLayoutUnchanged の前提（`step_cases_by_enclave_lifecycle` の3つ目）と、RegionCreate の $R_e != emptyset$, $R_a != emptyset$ は pre である。],
+      [By the same induction. The induction hypothesis is used as the rule IH. The premise of RegionLayoutUnchanged (the third case of `step_cases_by_enclave_lifecycle`) and $R_e != emptyset$, $R_a != emptyset$ of RegionCreate are pre.],
     )
 
-    #fig("lifecycle_reachable", [(1) $st'(x) = INVALID ==> epm'(x) = emptyset and adm'(x) = emptyset$], [(1) $st'(x) = INVALID ==> epm'(x) = emptyset and adm'(x) = emptyset$])
-    #regions.lifecycle_reachable_1
-    #fig("lifecycle_reachable", [(2) $epm'(x) = emptyset and adm'(x) = emptyset ==> st'(x) = INVALID$], [(2) $epm'(x) = emptyset and adm'(x) = emptyset ==> st'(x) = INVALID$])
-    #regions.lifecycle_reachable_2
+    #fig("region_lifecycle_invariant", [(1) $st'(x) = INVALID ==> epm'(x) = emptyset and adm'(x) = emptyset$], [(1) $st'(x) = INVALID ==> epm'(x) = emptyset and adm'(x) = emptyset$])
+    #regions.region_lifecycle_invariant_1
+    #fig("region_lifecycle_invariant", [(2) $epm'(x) = emptyset and adm'(x) = emptyset ==> st'(x) = INVALID$], [(2) $epm'(x) = emptyset and adm'(x) = emptyset ==> st'(x) = INVALID$])
+    #regions.region_lifecycle_invariant_2
 
     == #t("8.4 PMP エントリから決まる権限", "8.4 Permissions derived from the PMP entries")
 
@@ -385,16 +385,16 @@
       [Assume K1 for $rho$ (the rule K1). $p in MP(h, a)$ is $(exists e'. thick a in epm(e') and p = EP(h, e')) or (exists e'. thick a in adm(e') and p = pm(e', h))$.],
     )
 
-    #fig("SMNotShadowed", [K2], [K2])
-    #regions.SMNotShadowed
-    #fig("EPMIsolated", [], [])
-    #regions.EPMIsolated
-    #fig("ADMPermFaithful", [], [])
-    #regions.ADMPermFaithful
+    #fig("no_enclave_entry_matches_sm", [K2], [K2])
+    #regions.no_enclave_entry_matches_sm
+    #fig("epm_entry_permission_unique", [], [])
+    #regions.epm_entry_permission_unique
+    #fig("adm_entry_permission_matches_pmp", [], [])
+    #regions.adm_entry_permission_matches_pmp
 
     #t(
-      [到達可能な組についての定理（`K1_RegionsDisjoint_holds`、`K_RegionsFollowLifecycle_holds`、`K2_SMNotShadowed`、`K_EPMIsolated`、`K_ADMPermFaithful`）は、8.2節と8.3節の結果、または8.2節の結果を上の3つの補題に渡したものである。],
-      [The theorems for reachable pairs (`K1_RegionsDisjoint_holds`, `K_RegionsFollowLifecycle_holds`, `K2_SMNotShadowed`, `K_EPMIsolated`, `K_ADMPermFaithful`) are the results of Sections 8.2 and 8.3, or the result of Section 8.2 passed to the three lemmas above.],
+      [到達可能な組についての定理（`reachable_regions_disjoint`、`reachable_regions_empty_iff_invalid`、`reachable_sm_excludes_enclave_entries`、`reachable_epm_entry_permission_unique`、`reachable_adm_entry_permission_matches_pmp`）は、8.2節と8.3節の結果、または8.2節の結果を上の3つの補題に渡したものである。],
+      [The theorems for reachable pairs (`reachable_regions_disjoint`, `reachable_regions_empty_iff_invalid`, `reachable_sm_excludes_enclave_entries`, `reachable_epm_entry_permission_unique`, `reachable_adm_entry_permission_matches_pmp`) are the results of Sections 8.2 and 8.3, or the result of Section 8.2 passed to the three lemmas above.],
     )
   ]
 }

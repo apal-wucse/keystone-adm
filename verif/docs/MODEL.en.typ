@@ -317,7 +317,7 @@ This section divides what is stated about the model into four classes. The goals
 
 A design requirement is a decision about one operation. The intermediate and final properties are claims about the whole: they hold whatever the order of the operations and whichever harts issue them, including concurrent calls from several harts. The properties therefore do not follow from stating the design requirements alone; they need a proof.
 
-Section 7.5 lists properties that follow from the design requirements but are not used to derive E1 and E2 (X1–X4), and Section 7.6 the properties of the validation function (V1, V2). The IDs are numbered in the order of the proof. The names of the properties in TLA+ and Rocq begin with these IDs (Section 7.7).
+Section 7.5 lists properties that follow from the design requirements but are not used to derive E1 and E2 (X1–X4), and Section 7.6 the properties of the validation function (V1, V2). The IDs are numbered in the order of the proof. Section 7.7 gives the corresponding TLA+ property names and Rocq theorem names.
 
 == 7.1 Assumptions
 
@@ -429,11 +429,11 @@ The following properties are not used to derive E1 and E2. They are not proved f
 
 == 7.7 Names in TLA+ and Rocq
 
-The names of the properties in TLA+ (`verif/tla/`) and Rocq (`verif/rocq/`) begin with the IDs of this section. Earlier versions used other IDs (A to E). They correspond as follows.
+The first table maps document IDs and earlier IDs to the TLA+ properties or implementation checks. The second maps document IDs to the corresponding Rocq theorems.
 
 #table(
   columns: (2fr, 3fr, 12fr),
-  table.header([*ID*], [*Earlier ID*], [*Names in TLA+ and Rocq*]),
+  table.header([*ID*], [*Earlier ID*], [*TLA+ names and implementation checks*]),
   [K1], [C1], [`K1_RegionsDisjoint` (`ADMRegions`)],
   [K2], [C2], [`K2_SMNotShadowed` (`ADMRegions`)],
   [K3], [C3], [— (`pmp_regions.c` with CBMC)],
@@ -460,6 +460,26 @@ The names of the properties in TLA+ (`verif/tla/`) and Rocq (`verif/rocq/`) begi
   [V2], [B6], [— (`v2.c` with CBMC)],
   [—], [C4], [Flexibility of region allocation; no longer checked],
   [—], [D3], [That the properties hold in any order (beginning of Section 7)],
+)
+
+#table(
+  columns: (2fr, 15fr),
+  table.header([*ID*], [*Rocq*]),
+  [K1], [`ADMRegions.reachable_regions_disjoint`],
+  [K2], [`ADMRegions.reachable_sm_excludes_enclave_entries`],
+  [L1], [`ADM.context_identifies_running_enclave_and_runner`],
+  [L2], [`ADM.no_pmp_access_when_fresh`],
+  [L3], [`ADM.no_pmp_access_during_validation`],
+  [L4], [`ADM.exclusive_pmp_access_while_executing`],
+  [L5], [`ADM.nonowner_permission_bounded_by_share`],
+  [L6], [`ADM.no_access_after_interrupt_or_exit`],
+  [L7], [`ADM.zeroed_contents_without_write_share`],
+  [L8], [`ADM.write_share_pending_entry`],
+  [L9], [`ADM.write_share_metadata_matches_source`],
+  [L10], [`ADM.contents_match_stop_snapshot`],
+  [E1], [`ADM.adm_confidentiality`],
+  [E1], [`ADM.no_pmp_access_before_entry`],
+  [E2], [`ADM.entry_contents_preserved_or_validated`],
 )
 
 The following properties of the earlier versions are gone. A6 and B3 remain in the implementation model as X2 and X3. A7 (what changes the sharing state) is the design requirement R8 itself. State consistency such as D2(c) is not used for E1 and E2 and was dropped. The earlier form of E1 (on the contents, with the auxiliary variable `secret`) and B1 (with the auxiliary variable `dirty`) are replaced by E1 on the permissions and by L8.
@@ -549,7 +569,7 @@ That the checks are not vacuous is confirmed in two ways.
 
 The proofs are in `verif/rocq/`. `make prove` checks every proof and confirms that no theorem depends on an axiom (every `Print Assumptions` reports "Closed under the global context").
 
-What is proved is E1, E2 and the intermediate properties (L1–L10). The invariant consists of 13 clauses that state L1–L10, and the names of the clauses follow the IDs of the properties. `ADMRegions.v` supports the premises K1 and K2; the proofs of E1 and E2 do not use it. `SUMMARY.en.pdf` explains the proof, and `PROOF.en.pdf` gives it as figures of natural deduction.
+What is proved is E1, E2 and the intermediate properties (L1–L10). The invariant consists of 13 clauses that state L1–L10, and Appendix A maps their IDs to the Rocq record fields. `ADMRegions.v` supports the premises K1 and K2; the proofs of E1 and E2 do not use it. `SUMMARY.en.pdf` explains the proof, and `PROOF.en.pdf` gives it as figures of natural deduction.
 
 The difference from TLA+ is the scope of the guarantee. Harts, enclaves, ADM contents and metadata are arbitrary types (the only assumption is that equality of harts and of enclave IDs is decidable), and the structural predicate WF is kept as an arbitrary predicate. The TLA+ model fixed WF(d, m) to d = m. The results below therefore do not depend on the size of the configuration.
 

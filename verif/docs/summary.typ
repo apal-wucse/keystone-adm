@@ -7,11 +7,11 @@
 #let summary-body(lang) = {
   let t(ja, en) = if lang == "ja" { ja } else { en }
   let short = (
-    E1_Confidentiality: "E1",
-    E1_RevokedBeforeEnter: t("E1（進入時）", "E1 (at entry)"),
-    E2_Integrity: "E2",
+    adm_confidentiality: "E1",
+    no_pmp_access_before_entry: t("E1（進入時）", "E1 (at entry)"),
+    entry_contents_preserved_or_validated: "E2",
   )
-  let order = ("E1_Confidentiality", "E1_RevokedBeforeEnter", "E2_Integrity")
+  let order = ("adm_confidentiality", "no_pmp_access_before_entry", "entry_contents_preserved_or_validated")
   let list-of(a) = if a.len() == 0 { [—] } else { a.join(", ") }
   let tdeps = (:)
   for (n, d) in theorem-deps { tdeps.insert(n, d) }
@@ -53,8 +53,8 @@
     == #t("3.1 機密性（E1）", "3.1 Confidentiality (E1)")
 
     #t(
-      [主張は「所有者以外の hart が ADM に権限を持つのは、エンクレーブが共有した範囲に限る」である。`E1_Confidentiality`（2.4節）は、到達可能などの状態でも次の4つが成り立つことを述べる。],
-      [The claim is that a hart other than the owner has a permission on the ADM only within what the enclave shared. `E1_Confidentiality` (Section 2.4) states the following four facts for every reachable state.],
+      [主張は「所有者以外の hart が ADM に権限を持つのは、エンクレーブが共有した範囲に限る」である。`adm_confidentiality`（2.4節）は、到達可能などの状態でも次の4つが成り立つことを述べる。],
+      [The claim is that a hart other than the owner has a permission on the ADM only within what the enclave shared. `adm_confidentiality` (Section 2.4) states the following four facts for every reachable state.],
     )
 
     + #t(
@@ -75,8 +75,8 @@
       )
 
     #t(
-      [`E1_RevokedBeforeEnter`（2.5節）は、遷移についての主張である。エンクレーブに入る時点で、どの hart も権限を持たない。ホストは権限を持ったままエンクレーブを再開させられない。],
-      [`E1_RevokedBeforeEnter` (Section 2.5) is a claim about a transition: when the enclave is entered, no hart holds a permission. The host cannot have the enclave resumed while it keeps a permission.],
+      [`no_pmp_access_before_entry`（2.5節）は、遷移についての主張である。エンクレーブに入る直前には、どの hart も PMP 権限を持たない。ホストは権限を持ったままエンクレーブを再開させられない。],
+      [`no_pmp_access_before_entry` (Section 2.5) is a claim about a transition: immediately before entry, no hart has PMP access. The host cannot have the enclave resumed while it keeps a permission.],
     )
 
     #t(
@@ -87,8 +87,8 @@
     == #t("3.2 完全性（E2）", "3.2 Integrity (E2)")
 
     #t(
-      [主張は「エンクレーブが読む ADM の内容は、自分が残した内容か、SM が検証した内容である」である。`E2_Integrity`（2.5節）は、エンクレーブに入る遷移について次を述べる。],
-      [The claim is that the contents of the ADM that the enclave reads are either what it left or what the SM validated. `E2_Integrity` (Section 2.5) states the following about the transition that enters the enclave.],
+      [主張は「エンクレーブが読む ADM の内容は、自分が残した内容か、SM が検証した内容である」である。`entry_contents_preserved_or_validated`（2.5節）は、エンクレーブに入る遷移について次を述べる。],
+      [The claim is that the contents of the ADM that the enclave reads are either what it left or what the SM validated. `entry_contents_preserved_or_validated` (Section 2.5) states the following about the transition that enters the enclave.],
     )
 
     - #t(
@@ -137,8 +137,8 @@
       )
 
     #t(
-      [$Inv$ の条件は、中間の性質 L1〜L10 を、遷移で保たれることが示せる形に書いたものである。条件の名前は性質の ID に合わせてある（L1a と L1b は L1、L8a〜L8c は L8）。性質を1つずつ単独で示すことはできない。保存の証明は遷移前の状態が到達可能であることを使えないので、他の条件を仮定として使う必要がある（4.3節）。],
-      [The clauses of $Inv$ are the intermediate properties L1–L10, written in a form whose preservation by the transitions can be shown. Their names follow the IDs of the properties (L1a and L1b for L1, L8a–L8c for L8). A property cannot be shown alone: the proof of preservation cannot use that the state before the transition is reachable, so it needs other clauses as hypotheses (Section 4.3).],
+      [$Inv$ の条件は、中間の性質 L1〜L10 を、遷移で保たれることが示せる形に書いたものである。図表では文書 ID で各条件を参照する（L1a と L1b は L1、L8a〜L8c は L8）。性質を1つずつ単独で示すことはできない。保存の証明は遷移前の状態が到達可能であることを使えないので、他の条件を仮定として使う必要がある（4.3節）。],
+      [The clauses of $Inv$ are the intermediate properties L1–L10, written in a form whose preservation by the transitions can be shown. The tables refer to these clauses by their document IDs (L1a and L1b for L1, L8a–L8c for L8). A property cannot be shown alone: the proof of preservation cannot use that the state before the transition is reachable, so it needs other clauses as hypotheses (Section 4.3).],
     )
 
     == #t("4.2 定理が使う条件", "4.2 Clauses that the theorems use")

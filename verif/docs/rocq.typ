@@ -78,17 +78,17 @@
     [L10], [$(st(e) = STOPPED or (st(e) = RUNNING and ph(e) != IDLE)) and Keep(ls(e)) ==> mm(e) = sn(e)$],
   )
   let state-gloss = (
-    [L1], [`L1_RunnerConsistent`], t([エンクレーブを実行中または進入中の hart は、そのエンクレーブの実行 hart である], [a hart that runs or enters an enclave is the runner of that enclave]),
-    [L2], [`L2_InitialProtection`], t([作成直後は、どの hart も ADM にアクセスできない], [right after creation, no hart can access the ADM]),
-    [L3], [`L3_NoAccessDuringValidation`], t([検証中は、どの hart もアクセスできない], [during validation, no hart has access]),
-    [L4], [`L4_ExclusiveWhileRunning`], t([実行中は、実行している hart だけが読み書きでき、他の hart はアクセスできない], [while the enclave runs, only the hart that runs it can read and write; no other hart has access]),
-    [L5], [`L5_OnlyExplicitGrant`], t([エンクレーブの外の hart の権限は、共有状態が許す範囲を超えない], [a hart outside the enclave has no more permission than the sharing state grants]),
-    [L6], [`L6_NoGrantWithoutShare`], t([割り込みによる停止と exit の後は、共有されず、どの hart もアクセスできない], [after an involuntary stop or an exit, the ADM is not shared and no hart has access]),
-    [L7], [`L7_ZeroedBeforeRelease`], t([ゼロ化の後は、書き込み可能な共有中でなければ内容はゼロである], [after zeroing, the contents are zero unless the ADM is shared writable]),
-    [L8], [`L8_PendingValidation`], t([作成の後と、書き込みを許す停止の後は、エンクレーブに入るまで共有状態が RW のままである（検証待ち）], [after creation and after a stop that grants write access, the sharing state stays RW until the enclave is entered (validation is pending)]),
-    [L9], [`L9_FreshMetadata`], t([書き込み可能な共有の間、SM が持つメタデータは正当な出所から渡されたものである], [during a writable share, the metadata held by the SM is the one from a legitimate source]),
-    [L10], [`L10_ContentsPreserved`], t([書き込みを許していなければ、停止中と再開の処理中の内容は停止時のままである], [unless write access was granted, the contents while stopped and while being resumed are those at the stop]),
-    [E1], [`E1_Confidentiality`], t([所有者以外の hart が権限を持つのは、エンクレーブが共有した範囲に限る], [a hart other than the owner has a permission only within what the enclave shared]),
+    [L1], [`context_identifies_running_enclave_and_runner`], t([エンクレーブを実行中または進入中の hart は、そのエンクレーブの実行 hart である], [a hart that runs or enters an enclave is the runner of that enclave]),
+    [L2], [`no_pmp_access_when_fresh`], t([作成直後は、どの hart も ADM にアクセスできない], [right after creation, no hart can access the ADM]),
+    [L3], [`no_pmp_access_during_validation`], t([検証中は、どの hart もアクセスできない], [during validation, no hart has access]),
+    [L4], [`exclusive_pmp_access_while_executing`], t([実行中は、実行している hart だけが読み書きでき、他の hart はアクセスできない], [while the enclave runs, only the hart that runs it can read and write; no other hart has access]),
+    [L5], [`nonowner_permission_bounded_by_share`], t([エンクレーブの外の hart の権限は、共有状態が許す範囲を超えない], [a hart outside the enclave has no more permission than the sharing state grants]),
+    [L6], [`no_access_after_interrupt_or_exit`], t([割り込みによる停止と exit の後は、共有されず、どの hart もアクセスできない], [after an involuntary stop or an exit, the ADM is not shared and no hart has access]),
+    [L7], [`zeroed_contents_without_write_share`], t([ゼロ化の後は、書き込み可能な共有中でなければ内容はゼロである], [after zeroing, the contents are zero unless the ADM is shared writable]),
+    [L8], [`write_share_pending_entry`], t([作成の後と、書き込みを許す停止の後は、エンクレーブに入るまで共有状態が RW のままである（検証待ち）], [after creation and after a stop that grants write access, the sharing state stays RW until the enclave is entered (validation is pending)]),
+    [L9], [`write_share_metadata_matches_source`], t([書き込み可能な共有の間、SM が持つメタデータは正当な出所から渡されたものである], [during a writable share, the metadata held by the SM is the one from a legitimate source]),
+    [L10], [`contents_match_stop_snapshot`], t([書き込みを許していなければ、停止中と再開の処理中の内容は停止時のままである], [unless write access was granted, the contents while stopped and while being resumed are those at the stop]),
+    [E1], [`adm_confidentiality`], t([所有者以外の hart が権限を持つのは、エンクレーブが共有した範囲に限る], [a hart other than the owner has a permission only within what the enclave shared]),
   )
   let state-thms = (
     [L1], [$cx(h) in {Enc(e), Sm(e)} ==> st(e) = RUNNING and rn(e) = h$],
@@ -107,8 +107,8 @@
       $and (ph(e) = ZEROED and sh(e) != RW ==> mm(e) = 0)$],
   )
   let step-gloss = (
-    [E1], [`E1_RevokedBeforeEnter`], t([エンクレーブに入る時点で、どの hart も権限を持たない], [when the enclave is entered, no hart holds a permission]),
-    [E2], [`E2_Integrity`], t([エンクレーブに入る時点の内容は、自分が残した内容か、SM が検証した内容である], [the contents when the enclave is entered are what it left or what the SM validated]),
+    [E1], [`no_pmp_access_before_entry`], t([エンクレーブに入る直前には、どの hart も PMP 権限を持たない], [immediately before entry, no hart has PMP access]),
+    [E2], [`entry_contents_preserved_or_validated`], t([エンクレーブに入る時点の内容は、自分が残した内容か、SM が検証した内容である], [the contents when the enclave is entered are what it left or what the SM validated]),
   )
   let step-thms = (
     [E1], [$cx_sigma (h) != Enc(e) and cx_(sigma') (h) = Enc(e) ==> forall h'. thick pm_sigma (e, h') = NONE$],
@@ -116,7 +116,7 @@
       $quad and ((Keep(ls_sigma (e)) and mm_sigma (e) = sn_sigma (e)) or WFo(mm_sigma (e), sm_sigma (e)))$],
   )
   let gloss(..rows) = table(
-    columns: (2fr, 6fr, 14fr),
+    columns: (1fr, 9fr, 8fr),
     table.header([*ID*], [*Rocq*], [*#t("意味", "Meaning")*]),
     ..rows,
   )
@@ -293,8 +293,25 @@
     )
 
     #t(
-      [条件の名前（Rocq では `i_l1a` など）は、対応する性質の ID に合わせてある。L1a と L1b は L1 を、L8a〜L8c は L8 を構成する。],
-      [The names of the clauses (`i_l1a` and so on in the Rocq text) follow the IDs of the properties: L1a and L1b make up L1, and L8a–L8c make up L8.],
+      [下表の ID は証明図で使う略記である。各フィールドの保存補題は、名前の先頭の `inv_` を `step_preserves_` に替えると引ける。],
+      [The IDs below abbreviate clauses in the proof figures. Replace the field prefix `inv_` with `step_preserves_` to find its preservation lemma.],
+    )
+    #table(
+      columns: (2fr, 15fr),
+      table.header([*ID*], [*#t("Rocq のフィールド", "Rocq field")*]),
+      [L1a], [`inv_context_identifies_runner`],
+      [L1b], [`inv_runner_phase_and_context`],
+      [L2], [`inv_no_pmp_access_when_fresh`],
+      [L3], [`inv_no_pmp_access_during_validation`],
+      [L4], [`inv_exclusive_pmp_access_while_executing`],
+      [L5], [`inv_nonowner_access_requires_share`],
+      [L6], [`inv_no_access_after_interrupt_or_exit`],
+      [L7], [`inv_zeroed_contents_without_write_share`],
+      [L8a], [`inv_fresh_has_no_previous_stop`],
+      [L8b], [`inv_write_share_pending_entry`],
+      [L8c], [`inv_nonwritable_stop_excludes_write_share`],
+      [L9], [`inv_write_share_metadata_matches_source`],
+      [L10], [`inv_contents_match_stop_snapshot`],
     )
 
     #t([*定理*（`inv_init`, `inv_step`, `inv_reachable`）], [*Theorem* (`inv_init`, `inv_step`, `inv_reachable`)])
@@ -342,8 +359,8 @@
     - #t([Create で], [a Create with]) $epm'(e) = R_e$, $adm'(e) = R_a$#t("。ただし", ", where") $R_e, R_a != emptyset$, $R_e inter R_a = emptyset$, $(R_e union R_a) inter SMR = emptyset$, $forall e_2 != e. thick (R_e union R_a) inter Prot(e_2) = emptyset$#t("。", ";")
     - #t([DestroyFree で], [a DestroyFree with]) $epm'(e) = adm'(e) = emptyset$#t("。", ";")
     - #t([それ以外の遷移 $sigma -> sigma'$ で], [any other step $sigma -> sigma'$ with]) $rho' = rho$#t(
-        [（`step_cases`：到達可能な状態からの遷移は、Create、DestroyFree、または $st(e) = INVALID$ である $e$ の集合を変えない遷移のどれかである）。],
-        [ (`step_cases`: a step from a reachable state is a Create, a DestroyFree, or a step that keeps the set of $e$ with $st(e) = INVALID$).],
+        [（`step_cases_by_enclave_lifecycle`：到達可能な状態からの遷移は、Create、DestroyFree、または $st(e) = INVALID$ である $e$ の集合を変えない遷移のどれかである）。],
+        [ (`step_cases_by_enclave_lifecycle`: a step from a reachable state is a Create, a DestroyFree, or a step that keeps the set of $e$ with $st(e) = INVALID$).],
       )
 
     #t(
@@ -359,11 +376,11 @@
 
     #if full {
       gloss(
-        [K1], [`K1_RegionsDisjoint_holds`], t([各エンクレーブの EPM と ADM は、互いにも、SM とも、他のエンクレーブの領域とも交わらない], [the EPM and the ADM of an enclave meet neither each other, the SM, nor a region of another enclave]),
-        [—], [`K_RegionsFollowLifecycle_holds`], t([領域があるのは、エンクレーブが存在する間だけである], [the regions exist exactly while the enclave exists]),
-        [K2], [`K2_SMNotShadowed`], t([SM の領域は、エンクレーブ用のどのエントリにもマッチしない], [the region of the SM is matched by no enclave entry]),
-        [—], [`K_EPMIsolated`], t([EPM のページにマッチするのは、そのエンクレーブの EPM のエントリだけである], [a page of an EPM is matched only by the EPM entry of its enclave]),
-        [—], [`K_ADMPermFaithful`], t([ADM のページに適用される権限は、エントリの優先順位によらず $pm(e, h)$ である], [the permission that applies to a page of an ADM is $pm(e, h)$, whatever the priority of the entries]),
+        [K1], [`reachable_regions_disjoint`], t([各エンクレーブの EPM と ADM は、互いにも、SM とも、他のエンクレーブの領域とも交わらない], [the EPM and the ADM of an enclave meet neither each other, the SM, nor a region of another enclave]),
+        [—], [`reachable_regions_empty_iff_invalid`], t([領域があるのは、エンクレーブが存在する間だけである], [the regions exist exactly while the enclave exists]),
+        [K2], [`reachable_sm_excludes_enclave_entries`], t([SM の領域は、エンクレーブ用のどのエントリにもマッチしない], [the region of the SM is matched by no enclave entry]),
+        [—], [`reachable_epm_entry_permission_unique`], t([EPM のページにマッチするのは、そのエンクレーブの EPM のエントリだけである], [a page of an EPM is matched only by the EPM entry of its enclave]),
+        [—], [`reachable_adm_entry_permission_matches_pmp`], t([ADM のページに適用される権限は、エントリの優先順位によらず $pm(e, h)$ である], [the permission that applies to a page of an ADM is $pm(e, h)$, whatever the priority of the entries]),
       )
     }
 
